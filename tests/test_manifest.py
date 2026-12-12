@@ -31,6 +31,9 @@ class TestManifest(unittest.TestCase):
         self.assertEqual(get_val("author"), "Bibek Sharma Dhakal")
         self.assertEqual(get_val("minimumNVDAVersion"), "2026.1")
         self.assertEqual(get_val("lastTestedNVDAVersion"), "2026.3")
+        changelog = get_val("changelog")
+        self.assertIsNotNone(changelog)
+        self.assertIn("## Version 1.2:", changelog)
 
 if __name__ == "__main__":
     unittest.main()
