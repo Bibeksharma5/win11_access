@@ -66,7 +66,7 @@
   <div class="info-box">
     <ul>
       <li><strong>Author:</strong> Bibek Sharma Dhakal</li>
-      <li><strong>Version:</strong> 1.1</li>
+      <li><strong>Version:</strong> 1.2</li>
       <li><strong>NVDA Compatibility:</strong> 2026.1 to 2026.3</li>
       <li><strong>Target OS:</strong> Windows 11</li>
       <li><strong>Homepage:</strong> <a href="https://github.com/Bibeksharma5/win11_access" target="_blank" rel="noopener noreferrer">https://github.com/Bibeksharma5/win11_access</a></li>
@@ -82,29 +82,12 @@
     <li><strong>Windows Settings:</strong>
       <ul>
         <li><strong>Installed Apps:</strong> Announces the total number of applications found when focusing the "Filter by drive" combo box, and automatically announces each application's storage size while navigating through the installed applications list.</li>
-        <li><strong>System &gt; Clipboard:</strong> Automatically speaks the descriptive text above the "Clipboard history" toggle switch when focusing it.</li>
-        <li><strong>Bluetooth &amp; devices:</strong> Automatically speaks the status/descriptive text above the "Bluetooth" toggle switch when focusing it.</li>
-        <li><strong>Windows Update:</strong> Automatically speaks the available update text above the "Download and install" link when focusing it.</li>
+        <li><strong>Windows Update:</strong> Automatically speaks the name of the available cumulative or feature update when focus is on the <strong>Download and install</strong> link.</li>
+        <li><strong>General Settings Improvements:</strong> Small but meaningful accessibility enhancements across Settings pages&mdash;such as <strong>Bluetooth &amp; devices</strong> and <strong>Clipboard history</strong>&mdash;so NVDA speaks helpful contextual descriptions and status messages automatically.</li>
       </ul>
     </li>
     <li><strong>Windows Calculator:</strong> Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening Calculator.</li>
-    <li><strong>Windows 11 Modern Run Dialog:</strong> Suppresses redundant short command-name announcements and repetitive <em>"list"</em> announcements during Up/Down, PageUp/PageDown, and Home/End navigation in the suggestions list so NVDA speaks the full suggestion text and command path uninterrupted, without affecting the classic Run dialog.</li>
-  </ul>
-
-  <h2>Architecture</h2>
-  <ul>
-    <li><strong>App Modules (<code>addon/appModules/</code>):</strong>
-      <ul>
-        <li><code>systemsettings.py</code>: Dedicated application module for Windows Settings (<code>SystemSettings.exe</code>). Injects custom overlay classes for the Installed apps list to report application storage sizes effortlessly, announces the total application count upon focusing the drive filter combo box, and speaks the descriptive/status text above "Clipboard history" (System &gt; Clipboard), "Bluetooth" (Bluetooth &amp; devices), and the "Download and install" link (Windows Update) when focusing those controls.</li>
-        <li><code>calculatorapp.py</code> / <code>calculator.py</code>: Dedicated application module for Windows Calculator (<code>CalculatorApp.exe</code> and <code>calculator.exe</code>). Automatically detects and announces the active calculation mode upon opening or switching to the app.</li>
-        <li><code>shellexperiencehost.py</code> / <code>shellhost.py</code>: Dedicated application module for Windows 11 Shell Host (<code>ShellHost.exe</code> / <code>ShellExperienceHost.exe</code>). Suppresses redundant short command-name announcements while navigating the modern WinUI Run dialog suggestions list.</li>
-      </ul>
-    </li>
-    <li><strong>Global Plugin (<code>addon/globalPlugins/win11_access/</code>):</strong>
-      <ul>
-        <li>Tracks global input gestures and intercepts search menu focus events to suppress repetitive context menu list announcements during arrow navigation in Windows Search.</li>
-      </ul>
-    </li>
+    <li><strong>Windows 11 Modern Run Dialog:</strong> Reads the run command path clearly while navigating the suggestions list in the new Windows 11 modern Run dialog. This enhancement applies exclusively to the new Windows 11 Run dialog, leaving the classic Run dialog unaffected.</li>
   </ul>
 
   <h2>Installation</h2>
