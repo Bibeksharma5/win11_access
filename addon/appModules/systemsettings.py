@@ -9,11 +9,9 @@
 #    when focusing the drive filter combo box.
 # 2. Apps -> Installed apps: Announces the application size (e.g. "350 MB") when
 #    navigating the installed applications list.
-# 3. System -> Focus: Announces the descriptive text above the "Start focus session" button
-#    when focusing the button.
-# 4. System -> Clipboard: Announces the descriptive text above the "Clipboard history"
+# 3. System -> Clipboard: Announces the descriptive text above the "Clipboard history"
 #    toggle switch when focusing the toggle switch.
-# 5. System -> Bluetooth & devices: Announces the status/descriptive text above the
+# 4. System -> Bluetooth & devices: Announces the status/descriptive text above the
 #    "Bluetooth" toggle switch when focusing the toggle switch.
 
 import re
@@ -382,34 +380,6 @@ def _getAutomationIdLower(obj):
     return ""
 
 
-def isFocusSessionStartButton(obj):
-    """
-    Checks whether the object is the "Start focus session" button in
-    Windows 11 Settings -> System -> Focus.
-    """
-    if not obj:
-        return False
-    try:
-        role = getattr(obj, "role", None)
-        buttonRoles = (controlTypes.Role.BUTTON,) + TOGGLE_ROLES
-        if role not in buttonRoles:
-            return False
-
-        name = (getattr(obj, "name", "") or "").strip().lower()
-        autoId = _getAutomationIdLower(obj)
-
-        if "start focus session" in name or "start a focus session" in name:
-            return True
-        if "startfocussession" in autoId:
-            return True
-        if "focus" in autoId and "start" in autoId and "session" in autoId:
-            return True
-    except Exception:
-        pass
-
-    return False
-
-
 def isClipboardHistoryToggle(obj):
     """
     Checks whether the object is the "Clipboard history" toggle switch in
@@ -470,11 +440,7 @@ def isBluetoothToggle(obj):
 
 def isControlWithContextTextAbove(obj):
     """Checks whether obj is a Settings control whose preceding description text should be spoken."""
-    return (
-        isFocusSessionStartButton(obj)
-        or isClipboardHistoryToggle(obj)
-        or isBluetoothToggle(obj)
-    )
+    return isClipboardHistoryToggle(obj) or isBluetoothToggle(obj)
 
 
 def _getElementText(el):
@@ -627,7 +593,7 @@ def _collectTextCandidatesFromElement(el, controlName, maxDepth=3):
 def findTextAboveControl(obj):
     """
     Locates the descriptive static text positioned above a Settings control
-    (such as the description above "Start focus session" or "Clipboard history").
+    (such as the description above "Clipboard history" or "Bluetooth").
     """
     if not obj:
         return None
@@ -664,7 +630,6 @@ class AppModule(BuiltInAppModule):
     Enhancements for Windows 11 Settings:
     - Automatically announces 'X apps found' when focusing the drive filter combo box.
     - Automatically announces application size while navigating the installed apps list.
-    - Announces the descriptive text above "Start focus session" in System > Focus.
     - Announces the descriptive text above "Clipboard history" in System > Clipboard.
     - Announces the status/descriptive text above "Bluetooth" in Bluetooth & devices.
     """
@@ -692,8 +657,8 @@ class AppModule(BuiltInAppModule):
         Handles focus gain in Windows Settings:
         - If focused control is drive filter combo box, announces 'X apps found'.
         - If focused control is an installed app item, ensures app size is announced.
-        - If focused control is "Start focus session" or "Clipboard history", announces
-          the descriptive text positioned above it.
+        - If focused control is "Clipboard history" or "Bluetooth", announces
+          the descriptive/status text positioned above it.
         """
         if hasattr(super(), "event_gainFocus"):
             super().event_gainFocus(obj, nextHandler)

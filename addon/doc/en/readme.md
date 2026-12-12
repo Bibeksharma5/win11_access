@@ -15,7 +15,6 @@ This add-on provides lightweight but important accessibility enhancements for Wi
 * **Windows Search (Start Menu):** Suppresses repetitive `"context menu list"` announcements when navigating search result context menu items with Up/Down arrow keys.
 * **Windows Settings:**
   * **Installed Apps:** Announces the total number of applications found when focusing the "Filter by drive" combo box, and automatically announces each application's storage size while navigating through the installed applications list.
-  * **System > Focus:** Automatically speaks the descriptive text above the "Start focus session" button when focusing it.
   * **System > Clipboard:** Automatically speaks the descriptive text above the "Clipboard history" toggle switch when focusing it.
   * **Bluetooth & devices:** Automatically speaks the status/descriptive text above the "Bluetooth" toggle switch when focusing it.
 * **Windows Calculator:** Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening Calculator.
@@ -26,7 +25,7 @@ This add-on provides lightweight but important accessibility enhancements for Wi
 ## Architecture
 
 * **App Modules (`addon/appModules/`):**
-  * **`systemsettings.py`:** Dedicated application module for Windows Settings (`SystemSettings.exe`). Attaches custom overlay classes for the Installed apps list to report application storage sizes effortlessly, announces the total application count upon focusing the drive filter combo box, and speaks the descriptive/status text above "Start focus session" (System > Focus), "Clipboard history" (System > Clipboard), and "Bluetooth" (Bluetooth & devices) when focusing those controls.
+  * **`systemsettings.py`:** Dedicated application module for Windows Settings (`SystemSettings.exe`). Attaches custom overlay classes for the Installed apps list to report application storage sizes effortlessly, announces the total application count upon focusing the drive filter combo box, and speaks the descriptive/status text above "Clipboard history" (System > Clipboard) and "Bluetooth" (Bluetooth & devices) when focusing those controls.
   * **`calculatorapp.py` / `calculator.py`:** Dedicated application module for Windows Calculator (`CalculatorApp.exe` and `calculator.exe`). Automatically detects and announces the active calculation mode upon opening or switching to the app.
   * **`shellexperiencehost.py` / `shellhost.py`:** Dedicated application module for Windows 11 Shell Host (`ShellHost.exe` / `ShellExperienceHost.exe`). Suppresses redundant short command-name announcements while navigating the modern WinUI Run dialog suggestions list.
 * **Global Plugin (`addon/globalPlugins/win11_access/`):**

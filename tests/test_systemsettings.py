@@ -15,32 +15,28 @@ nvda_mocks.install_mocks()
 from appModules import systemsettings
 
 
-class TestSystemSettingsFocusAndClipboard(unittest.TestCase):
+class TestSystemSettingsClipboardAndBluetooth(unittest.TestCase):
     def setUp(self):
         nvda_mocks.ui.messages.clear()
         self.appMod = systemsettings.AppModule(101, "systemsettings")
 
-    def test_isFocusSessionStartButton(self):
+    def test_focus_session_button_does_not_announce_context_text(self):
         Role = nvda_mocks.controlTypes.Role
-
-        btn = SimpleNamespace(role=Role.BUTTON, name="Start focus session", UIAAutomationId="")
-        self.assertTrue(systemsettings.isFocusSessionStartButton(btn))
-
-        btn_alt = SimpleNamespace(role=Role.BUTTON, name="Start a focus session", UIAAutomationId="")
-        self.assertTrue(systemsettings.isFocusSessionStartButton(btn_alt))
-
-        btn_auto = SimpleNamespace(
+        desc = "Focus sessions help you get your work done by reducing distractions."
+        prev = SimpleNamespace(role=Role.STATICTEXT, name=desc, children=[])
+        btn = SimpleNamespace(
             role=Role.BUTTON,
-            name="Iniciar sesión de concentración",
+            name="Start focus session",
             UIAAutomationId="SystemSettings_Focus_StartSession_Button",
+            description="",
+            previous=prev,
+            parent=None,
         )
-        self.assertTrue(systemsettings.isFocusSessionStartButton(btn_auto))
 
-        other_btn = SimpleNamespace(role=Role.BUTTON, name="Clear clipboard data", UIAAutomationId="")
-        self.assertFalse(systemsettings.isFocusSessionStartButton(other_btn))
-
-        static_txt = SimpleNamespace(role=Role.STATICTEXT, name="Start focus session", UIAAutomationId="")
-        self.assertFalse(systemsettings.isFocusSessionStartButton(static_txt))
+        called = []
+        self.appMod.event_gainFocus(btn, lambda: called.append(True))
+        self.assertEqual(len(called), 1)
+        self.assertEqual(nvda_mocks.ui.messages, [])
 
     def test_isClipboardHistoryToggle(self):
         Role = nvda_mocks.controlTypes.Role
@@ -66,65 +62,22 @@ class TestSystemSettingsFocusAndClipboard(unittest.TestCase):
         plain_btn = SimpleNamespace(role=Role.BUTTON, name="Clipboard history", UIAAutomationId="")
         self.assertFalse(systemsettings.isClipboardHistoryToggle(plain_btn))
 
-    def test_focus_session_announces_text_above_button_via_previous(self):
+    def test_clipboard_history_nested_action_panel_and_text_panel(self):
         Role = nvda_mocks.controlTypes.Role
-        desc = "Focus sessions help you get your work done by reducing distractions."
-        prev = SimpleNamespace(role=Role.STATICTEXT, name=desc, children=[])
-        btn = SimpleNamespace(
-            role=Role.BUTTON,
-            name="Start focus session",
-            description="",
-            previous=prev,
-            parent=None,
-        )
-
-        called = []
-        self.appMod.event_gainFocus(btn, lambda: called.append(True))
-        self.assertEqual(len(called), 1)
-        self.assertEqual(nvda_mocks.ui.messages, [desc])
-
-    def test_focus_session_skips_duration_and_picks_description_in_container(self):
-        Role = nvda_mocks.controlTypes.Role
-        desc = "Focus sessions help you get more done by minimizing distractions."
-        t_desc = SimpleNamespace(role=Role.STATICTEXT, name=desc, children=[])
-        t_label = SimpleNamespace(role=Role.STATICTEXT, name="Session duration", children=[])
-        b_minus = SimpleNamespace(role=Role.BUTTON, name="Decrease", children=[])
-        t_mins = SimpleNamespace(role=Role.STATICTEXT, name="30 mins", children=[])
-        b_plus = SimpleNamespace(role=Role.BUTTON, name="Increase", children=[])
-        btn = SimpleNamespace(
-            role=Role.BUTTON,
-            name="Start focus session",
-            description="",
-            previous=None,
-        )
-        card = SimpleNamespace(
-            role=Role.GROUPING,
-            children=[t_desc, t_label, b_minus, t_mins, b_plus, btn],
-            parent=None,
-        )
-        btn.parent = card
-
-        called = []
-        self.appMod.event_gainFocus(btn, lambda: called.append(True))
-        self.assertEqual(len(called), 1)
-        self.assertEqual(nvda_mocks.ui.messages, [desc])
-
-    def test_focus_session_nested_action_panel_and_text_panel(self):
-        Role = nvda_mocks.controlTypes.Role
-        desc = "Focus sessions help you get more done by reducing distractions."
-        t_heading = SimpleNamespace(role=Role.STATICTEXT, name="Focus", children=[])
+        desc = "Save multiple items to your clipboard to use later."
+        t_heading = SimpleNamespace(role=Role.STATICTEXT, name="Clipboard history", children=[])
         t_desc = SimpleNamespace(role=Role.STATICTEXT, name=desc, children=[])
         text_panel = SimpleNamespace(role=Role.PANE, children=[t_heading, t_desc])
 
-        btn = SimpleNamespace(role=Role.BUTTON, name="Start focus session", description="", previous=None)
-        action_panel = SimpleNamespace(role=Role.PANE, children=[btn], previous=text_panel)
-        btn.parent = action_panel
+        toggle = SimpleNamespace(role=Role.TOGGLEBUTTON, name="Clipboard history", description="", previous=None)
+        action_panel = SimpleNamespace(role=Role.PANE, children=[toggle], previous=text_panel)
+        toggle.parent = action_panel
 
         card = SimpleNamespace(role=Role.LISTITEM, children=[text_panel, action_panel], parent=None)
         text_panel.parent = card
         action_panel.parent = card
 
-        self.appMod.event_gainFocus(btn, lambda: None)
+        self.appMod.event_gainFocus(toggle, lambda: None)
         self.assertEqual(nvda_mocks.ui.messages, [desc])
 
     def test_clipboard_history_skips_title_and_announces_description(self):
