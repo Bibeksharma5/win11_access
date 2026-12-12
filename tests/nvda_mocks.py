@@ -26,6 +26,13 @@ class Role:
     TABLEBODY = 15
     EDITABLETEXT = 16
     BUTTON = 17
+    TOGGLEBUTTON = 18
+    SWITCH = 19
+    CHECKBOX = 20
+    PANE = 21
+    GROUPING = 22
+    SPINBUTTON = 23
+    SLIDER = 24
 controlTypes.Role = Role
 
 # Setup winUser mock

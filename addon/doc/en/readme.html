@@ -79,10 +79,11 @@
   <h2>Features</h2>
   <ul>
     <li><strong>Windows Search (Start Menu):</strong> Suppresses repetitive <em>"context menu list"</em> announcements when navigating search result context menu items with Up/Down arrow keys.</li>
-    <li><strong>Windows Settings (Installed Apps):</strong>
+    <li><strong>Windows Settings:</strong>
       <ul>
-        <li>Announces the total number of applications found when focusing the "Filter by drive" combo box.</li>
-        <li>Automatically announces each application's storage size while navigating through the installed applications list.</li>
+        <li><strong>Installed Apps:</strong> Announces the total number of applications found when focusing the "Filter by drive" combo box, and automatically announces each application's storage size while navigating through the installed applications list.</li>
+        <li><strong>System &gt; Focus:</strong> Automatically speaks the descriptive text above the "Start focus session" button when focusing it.</li>
+        <li><strong>System &gt; Clipboard:</strong> Automatically speaks the descriptive text above the "Clipboard history" toggle switch when focusing it.</li>
       </ul>
     </li>
     <li><strong>Windows Calculator:</strong> Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening Calculator.</li>
@@ -93,7 +94,7 @@
   <ul>
     <li><strong>App Modules (<code>addon/appModules/</code>):</strong>
       <ul>
-        <li><code>systemsettings.py</code>: Dedicated application module for Windows Settings (<code>SystemSettings.exe</code>). Injects custom overlay classes for the Installed apps list to report application storage sizes effortlessly and announces the total application count upon focusing the drive filter combo box.</li>
+        <li><code>systemsettings.py</code>: Dedicated application module for Windows Settings (<code>SystemSettings.exe</code>). Injects custom overlay classes for the Installed apps list to report application storage sizes effortlessly, announces the total application count upon focusing the drive filter combo box, and speaks the descriptive text above "Start focus session" (System &gt; Focus) and "Clipboard history" (System &gt; Clipboard) when focusing those controls.</li>
         <li><code>calculatorapp.py</code> / <code>calculator.py</code>: Dedicated application module for Windows Calculator (<code>CalculatorApp.exe</code> and <code>calculator.exe</code>). Automatically detects and announces the active calculation mode upon opening or switching to the app.</li>
         <li><code>shellexperiencehost.py</code> / <code>shellhost.py</code>: Dedicated application module for Windows 11 Shell Host (<code>ShellHost.exe</code> / <code>ShellExperienceHost.exe</code>). Suppresses redundant short command-name announcements while navigating the modern WinUI Run dialog suggestions list.</li>
       </ul>

@@ -4,9 +4,15 @@
 # Part of win11_access add-on.
 # Author: Bibek Sharma Dhakal
 #
-# Enhancements for Windows 11 Settings -> Apps -> Installed apps:
-# 1. Announces the number of apps found (e.g. "137 apps found") when focusing the drive filter combo box.
-# 2. Announces the application size (e.g. "350 MB") when navigating the installed applications list.
+# Enhancements for Windows 11 Settings:
+# 1. Apps -> Installed apps: Announces the number of apps found (e.g. "137 apps found")
+#    when focusing the drive filter combo box.
+# 2. Apps -> Installed apps: Announces the application size (e.g. "350 MB") when
+#    navigating the installed applications list.
+# 3. System -> Focus: Announces the descriptive text above the "Start focus session" button
+#    when focusing the button.
+# 4. System -> Clipboard: Announces the descriptive text above the "Clipboard history"
+#    toggle switch when focusing the toggle switch.
 
 import re
 import time
@@ -37,6 +43,56 @@ SIZE_REGEX = re.compile(
 EMBEDDED_SIZE_REGEX = re.compile(
     r"\b(\d+(?:[\.,]\d+)?\s*(?:bytes?|byte|KB|MB|GB|TB|PB|Ko|Mo|Go|To|КБ|МБ|ГБ|ТБ))\b",
     re.IGNORECASE,
+)
+
+# Regex pattern for standalone numeric or duration labels (e.g. "30 mins")
+DURATION_OR_NUMBER_REGEX = re.compile(
+    r"^\s*\d+(?:\s*(?:mins?|minutes?|hrs?|hours?|secs?|seconds?))?\s*$",
+    re.IGNORECASE,
+)
+
+TEXT_ROLES = tuple(
+    r for r in (
+        getattr(controlTypes.Role, "STATICTEXT", None),
+        getattr(controlTypes.Role, "LABEL", None),
+        getattr(controlTypes.Role, "TEXT", None),
+    )
+    if r is not None
+)
+
+TOGGLE_ROLES = tuple(
+    r for r in (
+        getattr(controlTypes.Role, "TOGGLEBUTTON", None),
+        getattr(controlTypes.Role, "SWITCH", None),
+        getattr(controlTypes.Role, "CHECKBOX", None),
+    )
+    if r is not None
+)
+
+INTERACTIVE_SKIP_ROLES = tuple(
+    r for r in (
+        getattr(controlTypes.Role, "BUTTON", None),
+        getattr(controlTypes.Role, "TOGGLEBUTTON", None),
+        getattr(controlTypes.Role, "SWITCH", None),
+        getattr(controlTypes.Role, "CHECKBOX", None),
+        getattr(controlTypes.Role, "COMBOBOX", None),
+        getattr(controlTypes.Role, "EDITABLETEXT", None),
+        getattr(controlTypes.Role, "LIST", None),
+        getattr(controlTypes.Role, "LISTITEM", None),
+        getattr(controlTypes.Role, "SLIDER", None),
+        getattr(controlTypes.Role, "SPINBUTTON", None),
+        getattr(controlTypes.Role, "MENUITEM", None),
+    )
+    if r is not None
+)
+
+CONTAINER_STOP_ROLES = tuple(
+    r for r in (
+        getattr(controlTypes.Role, "WINDOW", None),
+        getattr(controlTypes.Role, "LIST", None),
+        getattr(controlTypes.Role, "LISTITEM", None),
+    )
+    if r is not None
 )
 
 
@@ -314,18 +370,273 @@ def isInstalledAppListItem(obj):
     return False
 
 
+def _getAutomationIdLower(obj):
+    """Safely extracts the lowercase UIA AutomationId from an object."""
+    try:
+        if isinstance(obj, getattr(NVDAObjects.UIA, "UIA", tuple())) or hasattr(obj, "UIAAutomationId"):
+            return (getattr(obj, "UIAAutomationId", "") or "").strip().lower()
+    except Exception:
+        pass
+    return ""
+
+
+def isFocusSessionStartButton(obj):
+    """
+    Checks whether the object is the "Start focus session" button in
+    Windows 11 Settings -> System -> Focus.
+    """
+    if not obj:
+        return False
+    try:
+        role = getattr(obj, "role", None)
+        buttonRoles = (controlTypes.Role.BUTTON,) + TOGGLE_ROLES
+        if role not in buttonRoles:
+            return False
+
+        name = (getattr(obj, "name", "") or "").strip().lower()
+        autoId = _getAutomationIdLower(obj)
+
+        if "start focus session" in name or "start a focus session" in name:
+            return True
+        if "startfocussession" in autoId:
+            return True
+        if "focus" in autoId and "start" in autoId and "session" in autoId:
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
+def isClipboardHistoryToggle(obj):
+    """
+    Checks whether the object is the "Clipboard history" toggle switch in
+    Windows 11 Settings -> System -> Clipboard.
+    """
+    if not obj:
+        return False
+    try:
+        role = getattr(obj, "role", None)
+        if role not in TOGGLE_ROLES:
+            return False
+
+        name = (getattr(obj, "name", "") or "").strip().lower()
+        autoId = _getAutomationIdLower(obj)
+
+        if name == "clipboard history":
+            return True
+        if (
+            "clipboard" in autoId
+            and "history" in autoId
+            and not any(excluded in autoId for excluded in ("clear", "sync", "across"))
+        ):
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
+def isControlWithContextTextAbove(obj):
+    """Checks whether obj is a Settings control whose preceding description text should be spoken."""
+    return isFocusSessionStartButton(obj) or isClipboardHistoryToggle(obj)
+
+
+def _getElementText(el):
+    """Extracts the first non-empty text value from a UI element."""
+    for attr in ("name", "displayText", "value"):
+        try:
+            val = getattr(el, attr, "")
+            if isinstance(val, str):
+                cleaned = val.strip()
+                if cleaned:
+                    return cleaned
+        except Exception:
+            pass
+    return None
+
+
+def _isTextElement(el):
+    """Checks whether el represents a static text / label element."""
+    role = getattr(el, "role", None)
+    if role in TEXT_ROLES:
+        return True
+    # Allow minimal mock leaf objects that omit role
+    if role is None:
+        try:
+            if not getattr(el, "children", None) and getattr(el, "firstChild", None) is None:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _isSkippableContextText(text, controlName):
+    """Returns True if text is empty or simply duplicates the focused control's name."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return True
+    if controlName and cleaned.lower() == controlName.strip().lower():
+        return True
+    return False
+
+
+def _isDescriptiveText(text):
+    """Heuristic check for multi-word descriptive text rather than short labels."""
+    return len(text.split()) >= 4 or len(text) >= 25
+
+
+def _getChildrenList(el):
+    """Returns children list of el, falling back to firstChild/next traversal."""
+    try:
+        children = getattr(el, "children", None)
+        if children:
+            return list(children)
+    except Exception:
+        pass
+
+    result = []
+    try:
+        curr = getattr(el, "firstChild", None)
+        visited = set()
+        while curr and len(result) < 25:
+            currId = id(curr)
+            if currId in visited:
+                break
+            visited.add(currId)
+            result.append(curr)
+            curr = getattr(curr, "next", None)
+    except Exception:
+        pass
+    return result
+
+
+def _collectPrecedingSiblings(node, maxSiblings=15):
+    """
+    Returns preceding siblings of node ordered from closest above to farthest above.
+    Supports both .previous linked-list navigation and .parent.children indexing.
+    """
+    siblings = []
+    seen = {id(node)}
+
+    try:
+        curr = getattr(node, "previous", None)
+        count = 0
+        while curr and count < maxSiblings:
+            currId = id(curr)
+            if currId in seen:
+                break
+            seen.add(currId)
+            siblings.append(curr)
+            curr = getattr(curr, "previous", None)
+            count += 1
+    except Exception:
+        pass
+
+    try:
+        parent = getattr(node, "parent", None)
+        if parent:
+            children = _getChildrenList(parent)
+            nodeIdx = None
+            for idx, child in enumerate(children):
+                if child is node or child == node:
+                    nodeIdx = idx
+                    break
+            if nodeIdx is not None and nodeIdx > 0:
+                for sib in reversed(children[:nodeIdx]):
+                    sibId = id(sib)
+                    if sibId not in seen:
+                        seen.add(sibId)
+                        siblings.append(sib)
+                        if len(siblings) >= maxSiblings:
+                            break
+    except Exception:
+        pass
+
+    return siblings
+
+
+def _collectTextCandidatesFromElement(el, controlName, maxDepth=3):
+    """
+    Extracts candidate text strings from a preceding element and its non-interactive
+    descendants, ordered from closest to the control upward.
+    """
+    candidates = []
+    visited = set()
+
+    def _walk(curr, depth):
+        currId = id(curr)
+        if currId in visited:
+            return
+        visited.add(currId)
+
+        if _isTextElement(curr):
+            text = _getElementText(curr)
+            if text and not _isSkippableContextText(text, controlName):
+                candidates.append(text)
+            return
+
+        if depth >= maxDepth:
+            return
+
+        if getattr(curr, "role", None) in INTERACTIVE_SKIP_ROLES:
+            return
+
+        for child in reversed(_getChildrenList(curr)):
+            _walk(child, depth + 1)
+
+    _walk(el, 0)
+    return candidates
+
+
+def findTextAboveControl(obj):
+    """
+    Locates the descriptive static text positioned above a Settings control
+    (such as the description above "Start focus session" or "Clipboard history").
+    """
+    if not obj:
+        return None
+
+    controlName = (getattr(obj, "name", "") or "").strip()
+    fallbackCandidate = None
+    curr = obj
+
+    for level in range(3):
+        for sib in _collectPrecedingSiblings(curr):
+            for text in _collectTextCandidatesFromElement(sib, controlName):
+                if _isDescriptiveText(text):
+                    return text
+                if (
+                    level < 2
+                    and fallbackCandidate is None
+                    and not DURATION_OR_NUMBER_REGEX.match(text)
+                ):
+                    fallbackCandidate = text
+
+        parent = getattr(curr, "parent", None)
+        if not parent or getattr(parent, "role", None) in CONTAINER_STOP_ROLES:
+            break
+        curr = parent
+
+    return fallbackCandidate
+
+
 class AppModule(BuiltInAppModule):
     """
     App module for Windows Settings (SystemSettings.exe).
-    Enhancements for Windows 11 Settings -> Apps -> Installed apps:
+    Enhancements for Windows 11 Settings:
     - Automatically announces 'X apps found' when focusing the drive filter combo box.
     - Automatically announces application size while navigating the installed apps list.
+    - Announces the descriptive text above "Start focus session" in System > Focus.
+    - Announces the descriptive text above "Clipboard history" in System > Clipboard.
     """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._lastAnnouncedAppsFound = None
         self._lastAnnouncedTime = 0.0
+        self._lastAnnouncedContextText = None
+        self._lastAnnouncedContextTime = 0.0
 
     def chooseNVDAObjectOverlayClasses(self, obj, clsList):
         """Applies InstalledAppItemOverlay to installed app items."""
@@ -343,6 +654,8 @@ class AppModule(BuiltInAppModule):
         Handles focus gain in Windows Settings:
         - If focused control is drive filter combo box, announces 'X apps found'.
         - If focused control is an installed app item, ensures app size is announced.
+        - If focused control is "Start focus session" or "Clipboard history", announces
+          the descriptive text positioned above it.
         """
         if hasattr(super(), "event_gainFocus"):
             super().event_gainFocus(obj, nextHandler)
@@ -351,6 +664,7 @@ class AppModule(BuiltInAppModule):
 
         try:
             if isDriveFilterComboBox(obj):
+                self._lastAnnouncedContextText = None
                 appsCountText = findAppsFoundText(obj)
                 now = time.time()
                 if appsCountText:
@@ -359,12 +673,31 @@ class AppModule(BuiltInAppModule):
                         self._lastAnnouncedTime = now
                         ui.message(appsCountText)
             elif isInstalledAppListItem(obj):
+                self._lastAnnouncedContextText = None
                 # Fallback announcement: If overlay wasn't applied or name doesn't contain size yet, speak it
                 size = extractAppSize(obj)
                 if size:
                     baseName = getattr(obj, "name", "") or ""
                     if size not in baseName:
                         ui.message(size)
+            elif isControlWithContextTextAbove(obj):
+                contextText = findTextAboveControl(obj)
+                now = time.time()
+                if contextText:
+                    objName = (getattr(obj, "name", "") or "").strip()
+                    objDesc = (getattr(obj, "description", "") or "").strip()
+                    if contextText not in objName and contextText not in objDesc:
+                        if (
+                            contextText != self._lastAnnouncedContextText
+                            or (now - self._lastAnnouncedContextTime) > 1.0
+                        ):
+                            self._lastAnnouncedContextText = contextText
+                            self._lastAnnouncedContextTime = now
+                            ui.message(contextText)
+                else:
+                    self._lastAnnouncedContextText = None
+            else:
+                self._lastAnnouncedContextText = None
         except Exception as e:
             log.error(f"win11_access: Error in systemsettings event_gainFocus: {e}")
 

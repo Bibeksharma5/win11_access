@@ -17,9 +17,11 @@ An NVDA add-on providing lightweight but important accessibility enhancements fo
 ## Features
 
 * **Windows Search (Start Menu):** Suppresses the repetitive `"context menu list"` announcement when navigating search result context menu options with the Up and Down arrow keys.
-* **Windows Settings (Installed Apps):**
-  * **App Count Announcement:** Automatically speaks the total number of apps found when focusing the "Filter by drive" combo box.
-  * **Application Size:** Speaks each application's storage size (e.g. *"Google Chrome, 350 MB"*) while navigating through the installed applications list without requiring object navigation.
+* **Windows Settings:**
+  * **Installed Apps — App Count Announcement:** Automatically speaks the total number of apps found when focusing the "Filter by drive" combo box.
+  * **Installed Apps — Application Size:** Speaks each application's storage size (e.g. *"Google Chrome, 350 MB"*) while navigating through the installed applications list without requiring object navigation.
+  * **System > Focus:** Automatically speaks the descriptive text above the "Start focus session" button when focusing it.
+  * **System > Clipboard:** Automatically speaks the descriptive text above the "Clipboard history" toggle switch when focusing it.
 * **Windows Calculator:** Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening the application.
 * **Windows 11 Modern Run Dialog:** Suppresses redundant short command-name announcements and repetitive `"list"` announcements during Up/Down, PageUp/PageDown, and Home/End navigation in the suggestions list so NVDA reads the full suggestion text and command path uninterrupted, without affecting the classic Run dialog.
 
@@ -28,7 +30,7 @@ An NVDA add-on providing lightweight but important accessibility enhancements fo
 ## Architecture
 
 * **App Modules (`addon/appModules/`):**
-  * **`systemsettings.py`:** Handles Windows Settings (`SystemSettings.exe`). Attaches custom overlay classes for the Installed apps list to report application storage sizes effortlessly and announces the total application count upon focusing the drive filter combo box.
+  * **`systemsettings.py`:** Handles Windows Settings (`SystemSettings.exe`). Attaches custom overlay classes for the Installed apps list to report application storage sizes effortlessly, announces the total application count upon focusing the drive filter combo box, and speaks the descriptive text above "Start focus session" (System > Focus) and "Clipboard history" (System > Clipboard) when focusing those controls.
   * **`calculatorapp.py` / `calculator.py`:** Handles Windows Calculator (`CalculatorApp.exe` and `calculator.exe`). Automatically detects and announces the active calculation mode upon opening or switching to the app.
   * **`shellexperiencehost.py` / `shellhost.py`:** Handles Windows 11 Shell Host (`ShellHost.exe` / `ShellExperienceHost.exe`). Suppresses redundant short command-name announcements during suggestions list navigation in the modern WinUI Run dialog.
 * **Global Plugin (`addon/globalPlugins/win11_access/`):**
