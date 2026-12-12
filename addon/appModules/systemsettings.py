@@ -13,6 +13,8 @@
 #    when focusing the button.
 # 4. System -> Clipboard: Announces the descriptive text above the "Clipboard history"
 #    toggle switch when focusing the toggle switch.
+# 5. System -> Bluetooth & devices: Announces the status/descriptive text above the
+#    "Bluetooth" toggle switch when focusing the toggle switch.
 
 import re
 import time
@@ -437,9 +439,42 @@ def isClipboardHistoryToggle(obj):
     return False
 
 
+def isBluetoothToggle(obj):
+    """
+    Checks whether the object is the "Bluetooth" toggle switch in
+    Windows 11 Settings -> Bluetooth & devices.
+    """
+    if not obj:
+        return False
+    try:
+        role = getattr(obj, "role", None)
+        if role not in TOGGLE_ROLES:
+            return False
+
+        name = (getattr(obj, "name", "") or "").strip().lower()
+        autoId = _getAutomationIdLower(obj)
+
+        if name == "bluetooth":
+            return True
+        if (
+            "bluetooth" in autoId
+            and any(k in autoId for k in ("toggle", "switch", "enable"))
+            and not any(excluded in autoId for excluded in ("swift", "pair", "airplane"))
+        ):
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
 def isControlWithContextTextAbove(obj):
     """Checks whether obj is a Settings control whose preceding description text should be spoken."""
-    return isFocusSessionStartButton(obj) or isClipboardHistoryToggle(obj)
+    return (
+        isFocusSessionStartButton(obj)
+        or isClipboardHistoryToggle(obj)
+        or isBluetoothToggle(obj)
+    )
 
 
 def _getElementText(el):
@@ -614,6 +649,8 @@ def findTextAboveControl(obj):
                     fallbackCandidate = text
 
         parent = getattr(curr, "parent", None)
+        if fallbackCandidate is not None:
+            return fallbackCandidate
         if not parent or getattr(parent, "role", None) in CONTAINER_STOP_ROLES:
             break
         curr = parent
@@ -629,6 +666,7 @@ class AppModule(BuiltInAppModule):
     - Automatically announces application size while navigating the installed apps list.
     - Announces the descriptive text above "Start focus session" in System > Focus.
     - Announces the descriptive text above "Clipboard history" in System > Clipboard.
+    - Announces the status/descriptive text above "Bluetooth" in Bluetooth & devices.
     """
 
     def __init__(self, *args, **kwargs):

@@ -214,6 +214,73 @@ class TestSystemSettingsFocusAndClipboard(unittest.TestCase):
         self.appMod.event_gainFocus(toggle, lambda: None)
         self.assertEqual(nvda_mocks.ui.messages, [])
 
+    def test_isBluetoothToggle(self):
+        Role = nvda_mocks.controlTypes.Role
+
+        for role in (Role.TOGGLEBUTTON, Role.SWITCH, Role.CHECKBOX):
+            toggle = SimpleNamespace(role=role, name="Bluetooth", UIAAutomationId="")
+            self.assertTrue(systemsettings.isBluetoothToggle(toggle))
+
+        toggle_auto = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="Bluetooth (localized)",
+            UIAAutomationId="SystemSettings_Connections_Bluetooth_ToggleSwitch",
+        )
+        self.assertTrue(systemsettings.isBluetoothToggle(toggle_auto))
+
+        swift_pair = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="Show notifications to connect using Swift Pair",
+            UIAAutomationId="SystemSettings_Bluetooth_SwiftPair_ToggleSwitch",
+        )
+        self.assertFalse(systemsettings.isBluetoothToggle(swift_pair))
+
+        plain_btn = SimpleNamespace(role=Role.BUTTON, name="Bluetooth", UIAAutomationId="")
+        self.assertFalse(systemsettings.isBluetoothToggle(plain_btn))
+
+    def test_bluetooth_toggle_announces_status_text_above(self):
+        Role = nvda_mocks.controlTypes.Role
+        status_text = "Bluetooth is turned off"
+        t_title = SimpleNamespace(role=Role.STATICTEXT, name="Bluetooth", children=[])
+        t_status = SimpleNamespace(role=Role.STATICTEXT, name=status_text, children=[])
+        toggle = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="Bluetooth",
+            description="",
+            previous=None,
+        )
+        card = SimpleNamespace(role=Role.LISTITEM, children=[t_title, t_status, toggle], parent=None)
+        toggle.parent = card
+
+        called = []
+        self.appMod.event_gainFocus(toggle, lambda: called.append(True))
+        self.assertEqual(len(called), 1)
+        self.assertEqual(nvda_mocks.ui.messages, [status_text])
+
+    def test_bluetooth_short_status_does_not_climb_to_outer_banner(self):
+        Role = nvda_mocks.controlTypes.Role
+        short_status = "Bluetooth is off"
+        outer_banner = SimpleNamespace(
+            role=Role.STATICTEXT,
+            name="Manage Bluetooth devices and connections from this page.",
+            children=[],
+        )
+        t_title = SimpleNamespace(role=Role.STATICTEXT, name="Bluetooth", children=[])
+        t_status = SimpleNamespace(role=Role.STATICTEXT, name=short_status, children=[])
+        toggle = SimpleNamespace(
+            role=Role.SWITCH,
+            name="Bluetooth",
+            description="",
+            previous=None,
+        )
+        card = SimpleNamespace(role=Role.GROUPING, children=[t_title, t_status, toggle])
+        toggle.parent = card
+        page = SimpleNamespace(role=Role.PANE, children=[outer_banner, card], parent=None)
+        card.parent = page
+
+        self.appMod.event_gainFocus(toggle, lambda: None)
+        self.assertEqual(nvda_mocks.ui.messages, [short_status])
+
 
 if __name__ == "__main__":
     unittest.main()
