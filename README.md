@@ -21,6 +21,7 @@ An NVDA add-on providing lightweight but important accessibility enhancements fo
   * **App Count Announcement:** Automatically speaks the total number of apps found when focusing the "Filter by drive" combo box.
   * **Application Size:** Speaks each application's storage size (e.g. *"Google Chrome, 350 MB"*) while navigating through the installed applications list without requiring object navigation.
 * **Windows Calculator:** Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening the application.
+* **Windows 11 Modern Run Dialog:** Suppresses redundant short command-name announcements when navigating the suggestions list so NVDA reads the full suggestion text and command path uninterrupted, without affecting the classic Run dialog.
 
 ---
 
@@ -29,6 +30,7 @@ An NVDA add-on providing lightweight but important accessibility enhancements fo
 * **App Modules (`addon/appModules/`):**
   * **`systemsettings.py`:** Handles Windows Settings (`SystemSettings.exe`). Attaches custom overlay classes for the Installed apps list to report application storage sizes effortlessly and announces the total application count upon focusing the drive filter combo box.
   * **`calculatorapp.py` / `calculator.py`:** Handles Windows Calculator (`CalculatorApp.exe` and `calculator.exe`). Automatically detects and announces the active calculation mode upon opening or switching to the app.
+  * **`shellexperiencehost.py` / `shellhost.py`:** Handles Windows 11 Shell Host (`ShellHost.exe` / `ShellExperienceHost.exe`). Suppresses redundant short command-name announcements during suggestions list navigation in the modern WinUI Run dialog.
 * **Global Plugin (`addon/globalPlugins/win11_access/`):**
   * Tracks global input gestures and intercepts search menu focus events to suppress repetitive context menu list announcements during arrow navigation in Windows Search.
 

@@ -97,6 +97,8 @@ def verify_package():
         assert "appModules/systemsettings.py" in names, "Settings app module missing!"
         assert "appModules/calculatorapp.py" in names, "Windows 11 Calculator app module missing!"
         assert "appModules/calculator.py" in names, "Calculator app module missing!"
+        assert "appModules/shellexperiencehost.py" in names, "ShellExperienceHost app module missing!"
+        assert "appModules/shellhost.py" in names, "ShellHost app module missing!"
         assert any(n.startswith("doc/") for n in names), "Documentation missing!"
     print("  [OK] Package verification passed! All required components are present.")
 

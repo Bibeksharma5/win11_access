@@ -24,6 +24,8 @@ class Role:
     STATICTEXT = 13
     LABEL = 14
     TABLEBODY = 15
+    EDITABLETEXT = 16
+    BUTTON = 17
 controlTypes.Role = Role
 
 # Setup winUser mock

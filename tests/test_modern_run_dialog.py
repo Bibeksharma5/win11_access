@@ -1,0 +1,333 @@
+# -*- coding: UTF-8 -*-
+import os
+import sys
+import unittest
+from types import SimpleNamespace
+
+tests_dir = os.path.dirname(__file__)
+addon_dir = os.path.join(tests_dir, "..", "addon")
+sys.path.insert(0, addon_dir)
+sys.path.insert(0, tests_dir)
+
+import nvda_mocks
+nvda_mocks.install_mocks()
+
+from appModules import shellexperiencehost
+from appModules import shellhost
+
+
+class TestModernRunDialog(unittest.TestCase):
+    def setUp(self):
+        nvda_mocks.ui.messages.clear()
+        nvda_mocks.api._foreground = None
+        nvda_mocks.api._focus = None
+        nvda_mocks.winUser._window_texts.clear()
+
+    def _make_run_dialog_tree(self, item_name="notepad, C:\\Program Files\\WindowsApps\\Notepad.exe"):
+        app_mod = SimpleNamespace(appName="shellhost")
+        fg = SimpleNamespace(
+            appModule=app_mod,
+            name="Run Dialog",
+            role=nvda_mocks.controlTypes.Role.WINDOW,
+            UIAAutomationId="",
+            windowHandle=9001,
+            parent=None,
+            children=[],
+        )
+        nvda_mocks.winUser._window_texts[9001] = "Run Dialog"
+        combo = SimpleNamespace(
+            appModule=app_mod,
+            name="RunDialog",
+            role=nvda_mocks.controlTypes.Role.COMBOBOX,
+            UIAAutomationId="RunDialog",
+            windowHandle=9001,
+            parent=fg,
+            children=[],
+        )
+        list_container = SimpleNamespace(
+            appModule=app_mod,
+            name="",
+            role=nvda_mocks.controlTypes.Role.LIST,
+            UIAAutomationId="SuggestionsList",
+            windowHandle=9001,
+            parent=fg,
+            children=[],
+        )
+        list_item = SimpleNamespace(
+            appModule=app_mod,
+            name=item_name,
+            role=nvda_mocks.controlTypes.Role.LISTITEM,
+            UIAAutomationId="",
+            windowHandle=9001,
+            parent=list_container,
+            children=[],
+        )
+        list_container.children = [list_item]
+        fg.children = [combo, list_container]
+        return app_mod, fg, combo, list_container, list_item
+
+    def test_shellhost_module_aliases_shellexperiencehost(self):
+        self.assertIs(shellhost.AppModule, shellexperiencehost.AppModule)
+
+    def test_isShellHostApp(self):
+        self.assertTrue(shellexperiencehost.isShellHostApp(SimpleNamespace(appModule=SimpleNamespace(appName="shellhost"))))
+        self.assertTrue(shellexperiencehost.isShellHostApp(SimpleNamespace(appModule=SimpleNamespace(appName="ShellHost"))))
+        self.assertTrue(shellexperiencehost.isShellHostApp(SimpleNamespace(appModule=SimpleNamespace(appName="shellexperiencehost"))))
+        self.assertFalse(shellexperiencehost.isShellHostApp(SimpleNamespace(appModule=SimpleNamespace(appName="explorer"))))
+        self.assertFalse(shellexperiencehost.isShellHostApp(SimpleNamespace(appModule=None)))
+
+    def test_isModernRunDialog_and_suggestion_item(self):
+        _, fg, _, _, list_item = self._make_run_dialog_tree()
+        nvda_mocks.api._foreground = fg
+
+        self.assertTrue(shellexperiencehost.isModernRunDialog(list_item))
+        self.assertTrue(shellexperiencehost.isRunDialogSuggestionItem(list_item))
+
+        # Quick Settings list item in shellhost must NOT be detected as Run dialog
+        qs_app = SimpleNamespace(appName="shellhost")
+        qs_fg = SimpleNamespace(
+            appModule=qs_app,
+            name="Quick settings",
+            role=nvda_mocks.controlTypes.Role.WINDOW,
+            UIAAutomationId="ControlCenterWindow",
+            windowHandle=9002,
+            parent=None,
+            children=[],
+        )
+        nvda_mocks.winUser._window_texts[9002] = "Quick settings"
+        qs_list = SimpleNamespace(
+            appModule=qs_app,
+            name="Wi-Fi networks",
+            role=nvda_mocks.controlTypes.Role.LIST,
+            UIAAutomationId="WifiList",
+            windowHandle=9002,
+            parent=qs_fg,
+            children=[],
+        )
+        qs_item = SimpleNamespace(
+            appModule=qs_app,
+            name="HomeWiFi, Connected, Secured",
+            role=nvda_mocks.controlTypes.Role.LISTITEM,
+            UIAAutomationId="",
+            windowHandle=9002,
+            parent=qs_list,
+            children=[],
+        )
+        qs_list.children = [qs_item]
+        qs_fg.children = [qs_list]
+        nvda_mocks.api._foreground = qs_fg
+
+        self.assertFalse(shellexperiencehost.isModernRunDialog(qs_item))
+        self.assertFalse(shellexperiencehost.isRunDialogSuggestionItem(qs_item))
+
+        # Classic Run dialog in explorer.exe must NOT match
+        classic_item = SimpleNamespace(
+            appModule=SimpleNamespace(appName="explorer"),
+            name="notepad",
+            role=nvda_mocks.controlTypes.Role.LISTITEM,
+            parent=SimpleNamespace(name="Run", role=nvda_mocks.controlTypes.Role.LIST),
+            windowHandle=9003,
+        )
+        nvda_mocks.winUser._window_texts[9003] = "Run"
+        self.assertFalse(shellexperiencehost.isModernRunDialog(classic_item))
+        self.assertFalse(shellexperiencehost.isRunDialogSuggestionItem(classic_item))
+
+    def test_isModernRunDialog_localized_window_with_RunDialog_sibling(self):
+        # Even if foreground title is localized, shallow sibling RunDialog ComboBox identifies it
+        app_mod = SimpleNamespace(appName="shellhost")
+        fg = SimpleNamespace(
+            appModule=app_mod,
+            name="Ejecutar",
+            role=nvda_mocks.controlTypes.Role.WINDOW,
+            UIAAutomationId="",
+            windowHandle=9010,
+            parent=None,
+            children=[],
+        )
+        nvda_mocks.winUser._window_texts[9010] = "Ejecutar"
+        combo = SimpleNamespace(
+            appModule=app_mod,
+            name="RunDialog",
+            role=nvda_mocks.controlTypes.Role.COMBOBOX,
+            UIAAutomationId="",
+            windowHandle=9010,
+            parent=fg,
+            children=[],
+        )
+        list_container = SimpleNamespace(
+            appModule=app_mod,
+            name="",
+            role=nvda_mocks.controlTypes.Role.LIST,
+            UIAAutomationId="",
+            windowHandle=9010,
+            parent=fg,
+            children=[],
+        )
+        list_item = SimpleNamespace(
+            appModule=app_mod,
+            name="winver, C:\\WINDOWS\\system32\\winver.exe",
+            role=nvda_mocks.controlTypes.Role.LISTITEM,
+            UIAAutomationId="",
+            windowHandle=9010,
+            parent=list_container,
+            children=[],
+        )
+        list_container.children = [list_item]
+        fg.children = [combo, list_container]
+        nvda_mocks.api._foreground = fg
+
+        self.assertTrue(shellexperiencehost.isRunDialogSuggestionItem(list_item))
+
+    def test_isRedundantSuggestionAnnouncement(self):
+        samples = [
+            ("winver", "winver, C:\\WINDOWS\\system32\\winver.exe"),
+            ("%localappdata%", "%localappdata%, C:\\Users\\Bibek\\AppData\\Local"),
+            ("notepad", "notepad, C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\\Notepad\\Notepad.exe"),
+            ("temp", "temp, C:\\WINDOWS\\temp"),
+            ("cleanmgr", "cleanmgr, C:\\WINDOWS\\system32\\cleanmgr.exe"),
+            ("winword", "winword, C:\\Program Files\\Microsoft Office\\Root\\Office16\\WINWORD.EXE"),
+            ("cmd", "cmd"),
+        ]
+        for announcement, item_name in samples:
+            focus_obj = SimpleNamespace(name=item_name)
+            self.assertTrue(
+                shellexperiencehost.isRedundantSuggestionAnnouncement(announcement, focus_obj),
+                f"Expected redundant match for {announcement!r} vs {item_name!r}",
+            )
+
+        focus_obj = SimpleNamespace(name="notepad, C:\\Program Files\\WindowsApps\\Notepad.exe")
+        self.assertFalse(shellexperiencehost.isRedundantSuggestionAnnouncement("Suggestions", focus_obj))
+        self.assertFalse(shellexperiencehost.isRedundantSuggestionAnnouncement("winver", focus_obj))
+        self.assertFalse(shellexperiencehost.isRedundantSuggestionAnnouncement("", focus_obj))
+
+    def test_AppModule_suppresses_UIA_notification_on_suggestion_list_item(self):
+        app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
+        _, fg, combo, _, list_item = self._make_run_dialog_tree(
+            "notepad, C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\\Notepad\\Notepad.exe"
+        )
+        nvda_mocks.api._foreground = fg
+        nvda_mocks.api._focus = list_item
+
+        called = []
+        def nextHandler():
+            called.append(True)
+
+        # Redundant UIA notification "notepad" while focused on suggestion item -> SUPPRESSED
+        app_mod_obj.event_UIA_notification(
+            combo,
+            nextHandler,
+            notificationKind=0,
+            notificationProcessing=1,
+            displayString="notepad",
+            activityId="",
+        )
+        self.assertEqual(len(called), 0)
+
+        # Non-redundant UIA notification (e.g. "Suggestions") -> NOT suppressed
+        app_mod_obj.event_UIA_notification(
+            combo,
+            nextHandler,
+            notificationKind=0,
+            notificationProcessing=1,
+            displayString="Suggestions",
+            activityId="",
+        )
+        self.assertEqual(len(called), 1)
+
+    def test_AppModule_does_not_suppress_when_focus_is_in_edit_box(self):
+        app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
+        app_mod, fg, combo, _, _ = self._make_run_dialog_tree()
+        edit_box = SimpleNamespace(
+            appModule=app_mod,
+            name="Type the name of a command to run",
+            role=nvda_mocks.controlTypes.Role.EDITABLETEXT,
+            UIAAutomationId="",
+            windowHandle=9001,
+            parent=combo,
+            children=[],
+        )
+        nvda_mocks.api._foreground = fg
+        nvda_mocks.api._focus = edit_box
+
+        called = []
+        def nextHandler():
+            called.append(True)
+
+        # While typing in edit box, "Suggestions" notification must NOT be suppressed
+        app_mod_obj.event_UIA_notification(
+            combo,
+            nextHandler,
+            displayString="Suggestions",
+        )
+        self.assertEqual(len(called), 1)
+
+    def test_AppModule_suppresses_liveRegionChange_on_suggestion_list_item(self):
+        app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
+        app_mod, fg, _, _, list_item = self._make_run_dialog_tree(
+            "%temp%, C:\\Users\\Bibek\\AppData\\Local\\Temp"
+        )
+        nvda_mocks.api._foreground = fg
+        nvda_mocks.api._focus = list_item
+
+        live_region = SimpleNamespace(
+            appModule=app_mod,
+            name="%temp%",
+            role=nvda_mocks.controlTypes.Role.STATICTEXT,
+            parent=fg,
+        )
+
+        called = []
+        def nextHandler():
+            called.append(True)
+
+        app_mod_obj.event_liveRegionChange(live_region, nextHandler)
+        self.assertEqual(len(called), 0)
+
+        # Different text in live region is allowed through
+        live_region.name = "Suggestions"
+        app_mod_obj.event_liveRegionChange(live_region, nextHandler)
+        self.assertEqual(len(called), 1)
+
+    def test_AppModule_does_not_suppress_in_quick_settings(self):
+        app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
+        qs_app = SimpleNamespace(appName="shellhost")
+        qs_fg = SimpleNamespace(
+            appModule=qs_app,
+            name="Quick settings",
+            role=nvda_mocks.controlTypes.Role.WINDOW,
+            UIAAutomationId="ControlCenterWindow",
+            windowHandle=9002,
+            parent=None,
+            children=[],
+        )
+        nvda_mocks.winUser._window_texts[9002] = "Quick settings"
+        qs_list = SimpleNamespace(
+            appModule=qs_app,
+            name="Wi-Fi",
+            role=nvda_mocks.controlTypes.Role.LIST,
+            parent=qs_fg,
+            children=[],
+        )
+        qs_item = SimpleNamespace(
+            appModule=qs_app,
+            name="HomeWiFi, Connected",
+            role=nvda_mocks.controlTypes.Role.LISTITEM,
+            parent=qs_list,
+            windowHandle=9002,
+            children=[],
+        )
+        qs_list.children = [qs_item]
+        qs_fg.children = [qs_list]
+        nvda_mocks.api._foreground = qs_fg
+        nvda_mocks.api._focus = qs_item
+
+        called = []
+        def nextHandler():
+            called.append(True)
+
+        app_mod_obj.event_UIA_notification(qs_fg, nextHandler, displayString="HomeWiFi")
+        self.assertEqual(len(called), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

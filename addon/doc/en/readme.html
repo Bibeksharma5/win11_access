@@ -86,6 +86,7 @@
       </ul>
     </li>
     <li><strong>Windows Calculator:</strong> Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening Calculator.</li>
+    <li><strong>Windows 11 Modern Run Dialog:</strong> Suppresses redundant short command-name announcements when navigating the suggestions list so NVDA speaks the full suggestion text and command path uninterrupted, without affecting the classic Run dialog.</li>
   </ul>
 
   <h2>Architecture</h2>
@@ -94,6 +95,7 @@
       <ul>
         <li><code>systemsettings.py</code>: Dedicated application module for Windows Settings (<code>SystemSettings.exe</code>). Injects custom overlay classes for the Installed apps list to report application storage sizes effortlessly and announces the total application count upon focusing the drive filter combo box.</li>
         <li><code>calculatorapp.py</code> / <code>calculator.py</code>: Dedicated application module for Windows Calculator (<code>CalculatorApp.exe</code> and <code>calculator.exe</code>). Automatically detects and announces the active calculation mode upon opening or switching to the app.</li>
+        <li><code>shellexperiencehost.py</code> / <code>shellhost.py</code>: Dedicated application module for Windows 11 Shell Host (<code>ShellHost.exe</code> / <code>ShellExperienceHost.exe</code>). Suppresses redundant short command-name announcements while navigating the modern WinUI Run dialog suggestions list.</li>
       </ul>
     </li>
     <li><strong>Global Plugin (<code>addon/globalPlugins/win11_access/</code>):</strong>
