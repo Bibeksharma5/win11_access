@@ -21,7 +21,6 @@ An NVDA add-on providing lightweight but important accessibility enhancements fo
   * **Installed Apps — App Count Announcement:** Automatically speaks the total number of apps found when focusing the "Filter by drive" combo box.
   * **Installed Apps — Application Size:** Speaks each application's storage size (e.g. *"Google Chrome, 350 MB"*) while navigating through the installed applications list without requiring object navigation.
   * **Windows Update:** Automatically speaks the name of the available cumulative or feature update when focus is on the **Download and install** link.
-  * **General Settings Improvements:** Small but meaningful accessibility enhancements across Settings pages—such as **Bluetooth & devices** and **Clipboard history**—so NVDA speaks helpful contextual descriptions and status messages automatically.
 * **Windows Calculator:** Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening the application.
 * **Windows 11 Modern Run Dialog:** Reads the run command path clearly while navigating the suggestions list in the new Windows 11 modern Run dialog. This enhancement applies exclusively to the new Windows 11 Run dialog, leaving the classic Run dialog unaffected.
 

@@ -16,7 +16,6 @@ This add-on provides lightweight but important accessibility enhancements for Wi
 * **Windows Settings:**
   * **Installed Apps:** Announces the total number of applications found when focusing the "Filter by drive" combo box, and automatically announces each application's storage size while navigating through the installed applications list.
   * **Windows Update:** Automatically speaks the name of the available cumulative or feature update when focus is on the **Download and install** link.
-  * **General Settings Improvements:** Small but meaningful accessibility enhancements across Settings pages—such as **Bluetooth & devices** and **Clipboard history**—so NVDA speaks helpful contextual descriptions and status messages automatically.
 * **Windows Calculator:** Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening Calculator.
 * **Windows 11 Modern Run Dialog:** Reads the run command path clearly while navigating the suggestions list in the new Windows 11 modern Run dialog. This enhancement applies exclusively to the new Windows 11 Run dialog, leaving the classic Run dialog unaffected.
 
