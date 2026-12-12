@@ -22,6 +22,11 @@ class TestModernRunDialog(unittest.TestCase):
         nvda_mocks.api._foreground = None
         nvda_mocks.api._focus = None
         nvda_mocks.winUser._window_texts.clear()
+        nvda_mocks.winUser._key_states.clear()
+        nvda_mocks.keyboardHandler.lastPassThroughKeyDown = None
+        nvda_mocks.inputCore.decide_executeGesture.callbacks.clear()
+        shellexperiencehost._lastListNavTime = 0.0
+        shellexperiencehost._gestureHookRefCount = 0
 
     def _make_run_dialog_tree(self, item_name="notepad, C:\\Program Files\\WindowsApps\\Notepad.exe"):
         app_mod = SimpleNamespace(appName="shellhost")
@@ -233,6 +238,7 @@ class TestModernRunDialog(unittest.TestCase):
             activityId="",
         )
         self.assertEqual(len(called), 1)
+        app_mod_obj.terminate()
 
     def test_AppModule_does_not_suppress_when_focus_is_in_edit_box(self):
         app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
@@ -260,6 +266,7 @@ class TestModernRunDialog(unittest.TestCase):
             displayString="Suggestions",
         )
         self.assertEqual(len(called), 1)
+        app_mod_obj.terminate()
 
     def test_AppModule_suppresses_liveRegionChange_on_suggestion_list_item(self):
         app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
@@ -287,6 +294,7 @@ class TestModernRunDialog(unittest.TestCase):
         live_region.name = "Suggestions"
         app_mod_obj.event_liveRegionChange(live_region, nextHandler)
         self.assertEqual(len(called), 1)
+        app_mod_obj.terminate()
 
     def test_AppModule_does_not_suppress_in_quick_settings(self):
         app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
@@ -327,6 +335,117 @@ class TestModernRunDialog(unittest.TestCase):
 
         app_mod_obj.event_UIA_notification(qs_fg, nextHandler, displayString="HomeWiFi")
         self.assertEqual(len(called), 1)
+        app_mod_obj.terminate()
+
+    def test_isListNavigationKey_supports_arrows_page_and_home_end(self):
+        for vk in (
+            nvda_mocks.winUser.VK_UP,
+            nvda_mocks.winUser.VK_DOWN,
+            nvda_mocks.winUser.VK_PRIOR,
+            nvda_mocks.winUser.VK_NEXT,
+            nvda_mocks.winUser.VK_HOME,
+            nvda_mocks.winUser.VK_END,
+        ):
+            nvda_mocks.keyboardHandler.lastPassThroughKeyDown = (vk, False)
+            self.assertTrue(shellexperiencehost.isListNavigationKey(), f"Expected True for vk={vk}")
+
+        nvda_mocks.keyboardHandler.lastPassThroughKeyDown = (9, False)  # VK_TAB
+        self.assertFalse(shellexperiencehost.isListNavigationKey())
+
+        # Gesture hook detects key names and clears on non-nav gestures
+        app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
+        for key_name in ("upArrow", "downArrow", "pageUp", "pageDown", "home", "end"):
+            nvda_mocks.inputCore.decide_executeGesture.decide(
+                SimpleNamespace(vkCode=None, mainKeyName=key_name, modifierNames=())
+            )
+            self.assertTrue(shellexperiencehost.isListNavigationKey(), f"Expected True for {key_name}")
+
+        nvda_mocks.inputCore.decide_executeGesture.decide(
+            SimpleNamespace(vkCode=9, mainKeyName="tab", modifierNames=("shift",))
+        )
+        self.assertFalse(shellexperiencehost.isListNavigationKey())
+        app_mod_obj.terminate()
+
+    def test_AppModule_suppresses_list_focusEntered_only_during_list_navigation(self):
+        app_mod_obj = shellexperiencehost.AppModule(4732, "shellhost")
+        app_mod, fg, combo, list_container, list_item = self._make_run_dialog_tree()
+        edit_box = SimpleNamespace(
+            appModule=app_mod,
+            name="Type the name of a command to run",
+            role=nvda_mocks.controlTypes.Role.EDITABLETEXT,
+            windowHandle=9001,
+            parent=combo,
+            children=[],
+        )
+        nvda_mocks.api._foreground = fg
+
+        called = []
+        def nextHandler():
+            called.append(True)
+
+        # Case 1: Entering list from edit box via Shift+Tab -> "list" MUST be announced
+        app_mod_obj.event_gainFocus(edit_box, lambda: None)
+        nvda_mocks.inputCore.decide_executeGesture.decide(
+            SimpleNamespace(vkCode=9, mainKeyName="tab", modifierNames=("shift",))
+        )
+        app_mod_obj.event_focusEntered(list_container, nextHandler)
+        self.assertEqual(len(called), 1)
+
+        # Case 2: Entering list from edit box even with downArrow -> "list" MUST still be announced on first entry
+        called.clear()
+        app_mod_obj.event_gainFocus(edit_box, lambda: None)
+        nvda_mocks.inputCore.decide_executeGesture.decide(
+            SimpleNamespace(vkCode=nvda_mocks.winUser.VK_DOWN, mainKeyName="downArrow", modifierNames=())
+        )
+        app_mod_obj.event_focusEntered(list_container, nextHandler)
+        self.assertEqual(len(called), 1)
+
+        # Case 3: Navigating inside the suggestions list with Up/Down, PageUp/PageDown, Home/End -> SUPPRESSED
+        app_mod_obj.event_gainFocus(list_item, lambda: None)
+        for vk, name in (
+            (nvda_mocks.winUser.VK_DOWN, "downArrow"),
+            (nvda_mocks.winUser.VK_UP, "upArrow"),
+            (nvda_mocks.winUser.VK_NEXT, "pageDown"),
+            (nvda_mocks.winUser.VK_PRIOR, "pageUp"),
+            (nvda_mocks.winUser.VK_END, "end"),
+            (nvda_mocks.winUser.VK_HOME, "home"),
+        ):
+            called.clear()
+            nvda_mocks.inputCore.decide_executeGesture.decide(
+                SimpleNamespace(vkCode=vk, mainKeyName=name, modifierNames=())
+            )
+            app_mod_obj.event_focusEntered(list_container, nextHandler)
+            self.assertEqual(len(called), 0, f"Expected 'list' focusEntered suppressed on {name}")
+
+        # Case 4: Quick Settings list in shellhost must NEVER have 'list' suppressed
+        qs_app = SimpleNamespace(appName="shellhost")
+        qs_fg = SimpleNamespace(
+            appModule=qs_app,
+            name="Quick settings",
+            role=nvda_mocks.controlTypes.Role.WINDOW,
+            UIAAutomationId="ControlCenterWindow",
+            windowHandle=9002,
+            parent=None,
+            children=[],
+        )
+        nvda_mocks.winUser._window_texts[9002] = "Quick settings"
+        qs_list = SimpleNamespace(
+            appModule=qs_app,
+            name="Wi-Fi",
+            role=nvda_mocks.controlTypes.Role.LIST,
+            parent=qs_fg,
+            windowHandle=9002,
+            children=[],
+        )
+        qs_fg.children = [qs_list]
+        nvda_mocks.api._foreground = qs_fg
+        called.clear()
+        nvda_mocks.inputCore.decide_executeGesture.decide(
+            SimpleNamespace(vkCode=nvda_mocks.winUser.VK_DOWN, mainKeyName="downArrow", modifierNames=())
+        )
+        app_mod_obj.event_focusEntered(qs_list, nextHandler)
+        self.assertEqual(len(called), 1)
+        app_mod_obj.terminate()
 
 
 if __name__ == "__main__":

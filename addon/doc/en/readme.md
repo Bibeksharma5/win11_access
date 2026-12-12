@@ -17,7 +17,7 @@ This add-on provides lightweight but important accessibility enhancements for Wi
   * Announces the total number of applications found when focusing the "Filter by drive" combo box.
   * Automatically announces each application's storage size while navigating through the installed applications list.
 * **Windows Calculator:** Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening Calculator.
-* **Windows 11 Modern Run Dialog:** Suppresses redundant short command-name announcements when navigating the suggestions list so NVDA speaks the full suggestion text and command path uninterrupted, without affecting the classic Run dialog.
+* **Windows 11 Modern Run Dialog:** Suppresses redundant short command-name announcements and repetitive `"list"` announcements during Up/Down, PageUp/PageDown, and Home/End navigation in the suggestions list so NVDA speaks the full suggestion text and command path uninterrupted, without affecting the classic Run dialog.
 
 ---
 

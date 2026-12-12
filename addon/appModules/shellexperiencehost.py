@@ -5,12 +5,17 @@
 # Author: Bibek Sharma Dhakal
 #
 # Enhancements for Windows 11 Modern WinUI Run Dialog (hosted in ShellHost.exe):
-# Suppresses the redundant short command/program name announcement (via UIA notification
-# or live region change) that interrupts the full suggestion list item text and path
-# when navigating the Run dialog suggestions list.
+# 1. Suppresses the redundant short command/program name announcement (via UIA notification
+#    or live region change) that interrupts the full suggestion list item text and path
+#    when navigating the Run dialog suggestions list.
+# 2. Suppresses repetitive "list" focusEntered announcements when navigating items in the
+#    suggestions list with Up/Down, PageUp/PageDown, and Home/End.
 
+import time
 import api
 import controlTypes
+import inputCore
+import keyboardHandler
 import winUser
 from logHandler import log
 import NVDAObjects.UIA
@@ -33,6 +38,88 @@ RUN_DIALOG_IDENTIFIERS = (
 )
 
 SUGGESTION_SEPARATORS = (",", "\n", "\r", "\t", " - ")
+
+LIST_NAV_VK_CODES = (
+    getattr(winUser, "VK_UP", 0x26),
+    getattr(winUser, "VK_DOWN", 0x28),
+    getattr(winUser, "VK_PRIOR", 0x21),
+    getattr(winUser, "VK_NEXT", 0x22),
+    getattr(winUser, "VK_HOME", 0x24),
+    getattr(winUser, "VK_END", 0x23),
+)
+
+LIST_NAV_KEY_NAMES = {
+    "uparrow",
+    "downarrow",
+    "up",
+    "down",
+    "pageup",
+    "pagedown",
+    "prior",
+    "next",
+    "home",
+    "end",
+}
+
+_lastListNavTime = 0.0
+_gestureHookRefCount = 0
+
+
+def _onDecideExecuteGesture(gesture):
+    """Tracks whether the current gesture is Up/Down, PageUp/PageDown, or Home/End."""
+    global _lastListNavTime
+    try:
+        vk = getattr(gesture, "vkCode", None)
+        mainKeyName = (getattr(gesture, "mainKeyName", "") or "").lower()
+        modifiers = getattr(gesture, "modifierNames", None) or ()
+        if not modifiers and (vk in LIST_NAV_VK_CODES or mainKeyName in LIST_NAV_KEY_NAMES):
+            _lastListNavTime = time.time()
+        else:
+            _lastListNavTime = 0.0
+    except Exception:
+        pass
+    return True
+
+
+def _registerGestureHook():
+    global _gestureHookRefCount
+    if _gestureHookRefCount == 0:
+        try:
+            inputCore.decide_executeGesture.register(_onDecideExecuteGesture)
+        except Exception as e:
+            log.error(f"win11_access: Failed to register Run dialog gesture hook: {e}")
+    _gestureHookRefCount += 1
+
+
+def _unregisterGestureHook():
+    global _gestureHookRefCount
+    if _gestureHookRefCount > 0:
+        _gestureHookRefCount -= 1
+        if _gestureHookRefCount == 0:
+            try:
+                inputCore.decide_executeGesture.unregister(_onDecideExecuteGesture)
+            except Exception as e:
+                log.error(f"win11_access: Failed to unregister Run dialog gesture hook: {e}")
+
+
+def isListNavigationKey():
+    """Returns True if the current transition was triggered by Up/Down, PageUp/PageDown, or Home/End."""
+    if (time.time() - _lastListNavTime) < 0.8:
+        return True
+
+    lastPass = getattr(keyboardHandler, "lastPassThroughKeyDown", None)
+    if lastPass and isinstance(lastPass, tuple) and len(lastPass) >= 1:
+        if lastPass[0] in LIST_NAV_VK_CODES:
+            return True
+
+    try:
+        for vk in LIST_NAV_VK_CODES:
+            if winUser.getKeyState(vk) & 0x8000:
+                return True
+    except Exception:
+        pass
+
+    return False
 
 
 def isShellHostApp(obj):
@@ -178,6 +265,22 @@ def isRunDialogSuggestionItem(obj):
         return False
 
 
+def isRunDialogSuggestionsList(obj):
+    """
+    Checks whether obj is the suggestions list container inside the
+    Windows 11 modern Run dialog.
+    """
+    if not obj or not isShellHostApp(obj):
+        return False
+
+    try:
+        if getattr(obj, "role", None) != controlTypes.Role.LIST:
+            return False
+        return isModernRunDialog(obj)
+    except Exception:
+        return False
+
+
 def isRedundantSuggestionAnnouncement(text, focusObj):
     """
     Checks whether an incoming announcement string (such as 'notepad') duplicates
@@ -238,9 +341,54 @@ def shouldSuppressSuggestionAnnouncement(obj, text):
 class AppModule(BuiltInAppModule):
     """
     App module for Windows Shell Host / Shell Experience Host.
-    Preserves all built-in functionality and suppresses redundant command-name
-    announcements when navigating the Windows 11 modern Run dialog suggestions list.
+    Preserves all built-in functionality, suppresses redundant command-name
+    announcements, and suppresses repetitive 'list' announcements when navigating
+    the Windows 11 modern Run dialog suggestions list.
     """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._lastFocusIsSuggestion = None
+        _registerGestureHook()
+
+    def terminate(self):
+        _unregisterGestureHook()
+        if hasattr(super(), "terminate"):
+            super().terminate()
+
+    def event_foreground(self, obj, nextHandler):
+        self._lastFocusIsSuggestion = False
+        if hasattr(super(), "event_foreground"):
+            super().event_foreground(obj, nextHandler)
+        else:
+            nextHandler()
+
+    def event_gainFocus(self, obj, nextHandler):
+        try:
+            self._lastFocusIsSuggestion = isRunDialogSuggestionItem(obj)
+        except Exception:
+            self._lastFocusIsSuggestion = False
+        if hasattr(super(), "event_gainFocus"):
+            super().event_gainFocus(obj, nextHandler)
+        else:
+            nextHandler()
+
+    def event_focusEntered(self, obj, nextHandler):
+        try:
+            if (
+                self._lastFocusIsSuggestion is not False
+                and isRunDialogSuggestionsList(obj)
+                and isListNavigationKey()
+            ):
+                log.debug("win11_access: Suppressed repetitive 'list' announcement in Run dialog suggestions")
+                return
+        except Exception as e:
+            log.error(f"win11_access: Error in shellexperiencehost event_focusEntered: {e}")
+
+        if hasattr(super(), "event_focusEntered"):
+            super().event_focusEntered(obj, nextHandler)
+        else:
+            nextHandler()
 
     def event_UIA_notification(
         self,

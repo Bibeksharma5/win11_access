@@ -30,6 +30,10 @@ controlTypes.Role = Role
 
 # Setup winUser mock
 winUser = ModuleType("winUser")
+winUser.VK_PRIOR = 33
+winUser.VK_NEXT = 34
+winUser.VK_END = 35
+winUser.VK_HOME = 36
 winUser.VK_UP = 38
 winUser.VK_DOWN = 40
 winUser.GA_ROOT = 2
@@ -162,8 +166,10 @@ class AppModule:
         self.processID = processID
         self.appName = appName
     def chooseNVDAObjectOverlayClasses(self, obj, clsList): pass
+    def event_focusEntered(self, obj, nextHandler): nextHandler()
     def event_gainFocus(self, obj, nextHandler): nextHandler()
     def event_foreground(self, obj, nextHandler): nextHandler()
+    def terminate(self): pass
 appModuleHandler.AppModule = AppModule
 appModuleHandler._registeredExecutables = {}
 def registerExecutableWithAppModule(executableName, appModName):
