@@ -33,6 +33,7 @@ class Role:
     GROUPING = 22
     SPINBUTTON = 23
     SLIDER = 24
+    LINK = 25
 controlTypes.Role = Role
 
 # Setup winUser mock

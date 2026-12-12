@@ -13,6 +13,8 @@
 #    toggle switch when focusing the toggle switch.
 # 4. System -> Bluetooth & devices: Announces the status/descriptive text above the
 #    "Bluetooth" toggle switch when focusing the toggle switch.
+# 5. Windows Update: Announces the update name/text above the "Download and install" link
+#    when an optional or feature update is available and the link receives focus.
 
 import re
 import time
@@ -82,6 +84,7 @@ INTERACTIVE_SKIP_ROLES = tuple(
         getattr(controlTypes.Role, "SLIDER", None),
         getattr(controlTypes.Role, "SPINBUTTON", None),
         getattr(controlTypes.Role, "MENUITEM", None),
+        getattr(controlTypes.Role, "LINK", None),
     )
     if r is not None
 )
@@ -438,9 +441,45 @@ def isBluetoothToggle(obj):
     return False
 
 
+def isDownloadAndInstallLink(obj):
+    """
+    Checks whether the object is the "Download and install" link/button in
+    Windows 11 Settings -> Windows Update.
+    """
+    if not obj:
+        return False
+    try:
+        role = getattr(obj, "role", None)
+        linkRoles = tuple(
+            r for r in (
+                getattr(controlTypes.Role, "LINK", None),
+                getattr(controlTypes.Role, "BUTTON", None),
+            )
+            if r is not None
+        )
+        if role not in linkRoles:
+            return False
+
+        name = (getattr(obj, "name", "") or "").strip().lower()
+        autoId = _getAutomationIdLower(obj)
+
+        if name in ("download and install", "download & install"):
+            return True
+        if "downloadandinstall" in autoId:
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
 def isControlWithContextTextAbove(obj):
     """Checks whether obj is a Settings control whose preceding description text should be spoken."""
-    return isClipboardHistoryToggle(obj) or isBluetoothToggle(obj)
+    return (
+        isClipboardHistoryToggle(obj)
+        or isBluetoothToggle(obj)
+        or isDownloadAndInstallLink(obj)
+    )
 
 
 def _getElementText(el):
@@ -632,6 +671,7 @@ class AppModule(BuiltInAppModule):
     - Automatically announces application size while navigating the installed apps list.
     - Announces the descriptive text above "Clipboard history" in System > Clipboard.
     - Announces the status/descriptive text above "Bluetooth" in Bluetooth & devices.
+    - Announces the update text above "Download and install" in Windows Update.
     """
 
     def __init__(self, *args, **kwargs):
@@ -657,8 +697,8 @@ class AppModule(BuiltInAppModule):
         Handles focus gain in Windows Settings:
         - If focused control is drive filter combo box, announces 'X apps found'.
         - If focused control is an installed app item, ensures app size is announced.
-        - If focused control is "Clipboard history" or "Bluetooth", announces
-          the descriptive/status text positioned above it.
+        - If focused control is "Clipboard history", "Bluetooth", or "Download and install",
+          announces the descriptive/status text positioned above it.
         """
         if hasattr(super(), "event_gainFocus"):
             super().event_gainFocus(obj, nextHandler)

@@ -234,6 +234,66 @@ class TestSystemSettingsClipboardAndBluetooth(unittest.TestCase):
         self.appMod.event_gainFocus(toggle, lambda: None)
         self.assertEqual(nvda_mocks.ui.messages, [short_status])
 
+    def test_isDownloadAndInstallLink(self):
+        Role = nvda_mocks.controlTypes.Role
+
+        link = SimpleNamespace(role=Role.LINK, name="Download and install", UIAAutomationId="")
+        self.assertTrue(systemsettings.isDownloadAndInstallLink(link))
+
+        link_amp = SimpleNamespace(role=Role.LINK, name="Download & install", UIAAutomationId="")
+        self.assertTrue(systemsettings.isDownloadAndInstallLink(link_amp))
+
+        btn_style = SimpleNamespace(role=Role.BUTTON, name="Download and install", UIAAutomationId="")
+        self.assertTrue(systemsettings.isDownloadAndInstallLink(btn_style))
+
+        localized_link = SimpleNamespace(
+            role=Role.LINK,
+            name="Descargar e instalar",
+            UIAAutomationId="SystemSettings_MusUpdate_DownloadAndInstallLink",
+        )
+        self.assertTrue(systemsettings.isDownloadAndInstallLink(localized_link))
+
+        other_link = SimpleNamespace(role=Role.LINK, name="Learn more", UIAAutomationId="")
+        self.assertFalse(systemsettings.isDownloadAndInstallLink(other_link))
+
+        static_txt = SimpleNamespace(role=Role.STATICTEXT, name="Download and install", UIAAutomationId="")
+        self.assertFalse(systemsettings.isDownloadAndInstallLink(static_txt))
+
+    def test_windows_update_download_and_install_announces_update_name_above(self):
+        Role = nvda_mocks.controlTypes.Role
+        update_name = "2026-12 Cumulative Update Preview for Windows 11 Version 24H2 for x64-based Systems (KB5048667)"
+        t_update = SimpleNamespace(role=Role.STATICTEXT, name=update_name, children=[])
+        learn_more = SimpleNamespace(role=Role.LINK, name="Learn more", children=[])
+        link = SimpleNamespace(
+            role=Role.LINK,
+            name="Download and install",
+            description="",
+            previous=None,
+        )
+        card = SimpleNamespace(role=Role.GROUPING, children=[t_update, learn_more, link], parent=None)
+        link.parent = card
+
+        called = []
+        self.appMod.event_gainFocus(link, lambda: called.append(True))
+        self.assertEqual(len(called), 1)
+        self.assertEqual(nvda_mocks.ui.messages, [update_name])
+
+    def test_windows_update_unrelated_controls_when_link_absent_do_nothing(self):
+        Role = nvda_mocks.controlTypes.Role
+        status_text = SimpleNamespace(role=Role.STATICTEXT, name="You're up to date", children=[])
+        check_btn = SimpleNamespace(
+            role=Role.BUTTON,
+            name="Check for updates",
+            description="",
+            previous=status_text,
+            parent=None,
+        )
+
+        called = []
+        self.appMod.event_gainFocus(check_btn, lambda: called.append(True))
+        self.assertEqual(len(called), 1)
+        self.assertEqual(nvda_mocks.ui.messages, [])
+
 
 if __name__ == "__main__":
     unittest.main()
