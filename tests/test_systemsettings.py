@@ -294,6 +294,103 @@ class TestSystemSettingsClipboardAndBluetooth(unittest.TestCase):
         self.assertEqual(len(called), 1)
         self.assertEqual(nvda_mocks.ui.messages, [])
 
+    def test_isNarratorShortcutToggle(self):
+        Role = nvda_mocks.controlTypes.Role
+
+        for role in (Role.TOGGLEBUTTON, Role.SWITCH, Role.CHECKBOX):
+            toggle = SimpleNamespace(role=role, name="Keyboard shortcut for Narrator", UIAAutomationId="")
+            self.assertTrue(systemsettings.isNarratorShortcutToggle(toggle))
+
+        toggle_auto = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="Atajo de teclado para el Narrador",
+            UIAAutomationId="SystemSettings_Accessibility_Narrator_Shortcut_ToggleSwitch",
+        )
+        self.assertTrue(systemsettings.isNarratorShortcutToggle(toggle_auto))
+
+        other_toggle = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="Narrator",
+            UIAAutomationId="SystemSettings_Accessibility_Narrator_ToggleSwitch",
+        )
+        self.assertFalse(systemsettings.isNarratorShortcutToggle(other_toggle))
+
+        plain_btn = SimpleNamespace(
+            role=Role.BUTTON,
+            name="Keyboard shortcut for Narrator",
+            UIAAutomationId="",
+        )
+        self.assertFalse(systemsettings.isNarratorShortcutToggle(plain_btn))
+
+    def test_narrator_shortcut_toggle_announces_text_above(self):
+        Role = nvda_mocks.controlTypes.Role
+        desc = "Press Windows logo key + Ctrl + Enter to turn Narrator on or off."
+        t_title = SimpleNamespace(role=Role.STATICTEXT, name="Keyboard shortcut for Narrator", children=[])
+        t_desc = SimpleNamespace(role=Role.STATICTEXT, name=desc, children=[])
+        toggle = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="Keyboard shortcut for Narrator",
+            description="",
+            previous=None,
+        )
+        card = SimpleNamespace(role=Role.LISTITEM, children=[t_title, t_desc, toggle], parent=None)
+        toggle.parent = card
+
+        called = []
+        self.appMod.event_gainFocus(toggle, lambda: called.append(True))
+        self.assertEqual(len(called), 1)
+        self.assertEqual(nvda_mocks.ui.messages, [desc])
+
+    def test_isOnScreenKeyboardToggle(self):
+        Role = nvda_mocks.controlTypes.Role
+
+        for role in (Role.TOGGLEBUTTON, Role.SWITCH, Role.CHECKBOX):
+            toggle = SimpleNamespace(role=role, name="On-screen keyboard", UIAAutomationId="")
+            self.assertTrue(systemsettings.isOnScreenKeyboardToggle(toggle))
+
+        toggle_space = SimpleNamespace(role=Role.SWITCH, name="On screen keyboard", UIAAutomationId="")
+        self.assertTrue(systemsettings.isOnScreenKeyboardToggle(toggle_space))
+
+        toggle_auto = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="Teclado en pantalla",
+            UIAAutomationId="SystemSettings_Accessibility_Keyboard_OnScreenKeyboard_ToggleSwitch",
+        )
+        self.assertTrue(systemsettings.isOnScreenKeyboardToggle(toggle_auto))
+
+        other_toggle = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="Sticky keys",
+            UIAAutomationId="SystemSettings_Accessibility_Keyboard_StickyKeys_ToggleSwitch",
+        )
+        self.assertFalse(systemsettings.isOnScreenKeyboardToggle(other_toggle))
+
+        plain_btn = SimpleNamespace(role=Role.BUTTON, name="On-screen keyboard", UIAAutomationId="")
+        self.assertFalse(systemsettings.isOnScreenKeyboardToggle(plain_btn))
+
+    def test_on_screen_keyboard_toggle_announces_text_above(self):
+        Role = nvda_mocks.controlTypes.Role
+        desc = "Use the On-Screen Keyboard instead of a physical keyboard to type and enter data."
+        t_title = SimpleNamespace(role=Role.STATICTEXT, name="On-screen keyboard", children=[])
+        t_desc = SimpleNamespace(role=Role.STATICTEXT, name=desc, children=[])
+        text_panel = SimpleNamespace(role=Role.PANE, children=[t_title, t_desc])
+        toggle = SimpleNamespace(
+            role=Role.TOGGLEBUTTON,
+            name="On-screen keyboard",
+            description="",
+            previous=None,
+        )
+        action_panel = SimpleNamespace(role=Role.PANE, children=[toggle], previous=text_panel)
+        toggle.parent = action_panel
+        card = SimpleNamespace(role=Role.LISTITEM, children=[text_panel, action_panel], parent=None)
+        text_panel.parent = card
+        action_panel.parent = card
+
+        called = []
+        self.appMod.event_gainFocus(toggle, lambda: called.append(True))
+        self.assertEqual(len(called), 1)
+        self.assertEqual(nvda_mocks.ui.messages, [desc])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,10 @@
 #    "Bluetooth" toggle switch when focusing the toggle switch.
 # 5. Windows Update: Announces the update name/text above the "Download and install" link
 #    when an optional or feature update is available and the link receives focus.
+# 6. Accessibility -> Narrator: Announces the descriptive text above the
+#    "Keyboard shortcut for Narrator" toggle switch when it receives focus.
+# 7. Accessibility -> Keyboard: Announces the descriptive text above the
+#    "On-screen keyboard" toggle switch when it receives focus.
 
 import re
 import time
@@ -473,12 +477,64 @@ def isDownloadAndInstallLink(obj):
     return False
 
 
+def isNarratorShortcutToggle(obj):
+    """
+    Checks whether the object is the "Keyboard shortcut for Narrator" toggle switch
+    in Windows 11 Settings -> Accessibility -> Narrator.
+    """
+    if not obj:
+        return False
+    try:
+        role = getattr(obj, "role", None)
+        if role not in TOGGLE_ROLES:
+            return False
+
+        name = (getattr(obj, "name", "") or "").strip().lower()
+        autoId = _getAutomationIdLower(obj)
+
+        if name == "keyboard shortcut for narrator":
+            return True
+        if "narrator" in autoId and "shortcut" in autoId:
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
+def isOnScreenKeyboardToggle(obj):
+    """
+    Checks whether the object is the "On-screen keyboard" toggle switch
+    in Windows 11 Settings -> Accessibility -> Keyboard.
+    """
+    if not obj:
+        return False
+    try:
+        role = getattr(obj, "role", None)
+        if role not in TOGGLE_ROLES:
+            return False
+
+        name = (getattr(obj, "name", "") or "").strip().lower()
+        autoId = _getAutomationIdLower(obj)
+
+        if name in ("on-screen keyboard", "on screen keyboard"):
+            return True
+        if "onscreenkeyboard" in autoId or "on_screen_keyboard" in autoId:
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
 def isControlWithContextTextAbove(obj):
     """Checks whether obj is a Settings control whose preceding description text should be spoken."""
     return (
         isClipboardHistoryToggle(obj)
         or isBluetoothToggle(obj)
         or isDownloadAndInstallLink(obj)
+        or isNarratorShortcutToggle(obj)
+        or isOnScreenKeyboardToggle(obj)
     )
 
 
