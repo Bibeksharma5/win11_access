@@ -110,6 +110,7 @@ def verify_package(expected_changelog=None):
             assert packaged_changelog == expected_changelog, "Packaged changelog does not match manifest.ini!"
         assert "globalPlugins/win11_access/__init__.py" in names, "Main global plugin missing!"
         assert "globalPlugins/win11_access/search_context_menu.py" in names, "Search context menu module missing!"
+        assert "globalPlugins/win11_access/winui_search.py" in names, "WinUI 3 Search module missing!"
         assert "appModules/systemsettings.py" in names, "Settings app module missing!"
         assert "appModules/calculatorapp.py" in names, "Windows 11 Calculator app module missing!"
         assert "appModules/calculator.py" in names, "Calculator app module missing!"

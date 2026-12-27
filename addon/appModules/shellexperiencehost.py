@@ -10,6 +10,11 @@
 #    when navigating the Run dialog suggestions list.
 # 2. Suppresses repetitive "list" focusEntered announcements when navigating items in the
 #    suggestions list with Up/Down, PageUp/PageDown, and Home/End.
+#
+# Enhancements for Windows 11 New WinUI 3 Search (hosted in ShellHost.exe):
+# Delegates to globalPlugins.win11_access.winui_search without affecting old
+# Windows Search (SearchHost.exe, SearchUI.exe, StartMenuExperienceHost.exe) or
+# other ShellHost UIs.
 
 from collections import deque
 import time
@@ -22,6 +27,11 @@ import winUser
 from logHandler import log
 import NVDAObjects.UIA
 import appModuleHandler
+
+try:
+    from globalPlugins.win11_access import winui_search
+except ImportError:
+    winui_search = None
 
 try:
     from nvdaBuiltin.appModules.shellexperiencehost import AppModule as BuiltInAppModule
@@ -180,6 +190,11 @@ def _onDecideExecuteGesture(gesture):
             _lastListNavTime = 0.0
     except Exception:
         pass
+    if winui_search is not None:
+        try:
+            winui_search.onGesture()
+        except Exception:
+            pass
     return True
 
 
@@ -542,6 +557,11 @@ class AppModule(BuiltInAppModule):
     def terminate(self):
         self._lastFocusRef = None
         _clearRunDialogCache()
+        if winui_search is not None:
+            try:
+                winui_search.resetState()
+            except Exception:
+                pass
         _unregisterGestureHook()
         if hasattr(super(), "terminate"):
             super().terminate()
@@ -567,12 +587,28 @@ class AppModule(BuiltInAppModule):
         self._lastFocusIsSuggestion = False
         self._lastFocusRef = None
         _clearRunDialogCache()
+        if winui_search is not None:
+            try:
+                winui_search.clearCache()
+                winui_search.cancelPendingAnnouncement()
+            except Exception:
+                pass
         if hasattr(super(), "event_foreground"):
             super().event_foreground(obj, nextHandler)
         else:
             nextHandler()
 
     def event_gainFocus(self, obj, nextHandler):
+        if winui_search is not None:
+            try:
+                if winui_search.handleElementSelected(obj, isRunDialogFn=isModernRunDialog):
+                    self._lastFocusIsSuggestion = False
+                    self._setLastFocusRef(obj)
+                    winui_search.onFocusChanged(obj)
+                    return
+            except Exception as e:
+                log.error(f"win11_access: Error in winui_search gainFocus handler: {e}")
+
         if hasattr(super(), "event_gainFocus"):
             super().event_gainFocus(obj, nextHandler)
         else:
@@ -583,6 +619,49 @@ class AppModule(BuiltInAppModule):
         except Exception:
             self._lastFocusIsSuggestion = False
             self._lastFocusRef = None
+        if winui_search is not None:
+            try:
+                winui_search.onFocusChanged(obj)
+            except Exception:
+                pass
+
+    def event_UIA_elementSelected(self, obj, nextHandler):
+        if winui_search is not None:
+            try:
+                if winui_search.handleElementSelected(obj, nextHandler=nextHandler, isRunDialogFn=isModernRunDialog):
+                    return
+            except Exception as e:
+                log.error(f"win11_access: Error in winui_search event_UIA_elementSelected: {e}")
+
+        if hasattr(super(), "event_UIA_elementSelected"):
+            super().event_UIA_elementSelected(obj, nextHandler)
+        else:
+            nextHandler()
+
+    def event_selection(self, obj, nextHandler):
+        if winui_search is not None:
+            try:
+                if winui_search.handleElementSelected(obj, nextHandler=nextHandler, isRunDialogFn=isModernRunDialog):
+                    return
+            except Exception as e:
+                log.error(f"win11_access: Error in winui_search event_selection: {e}")
+
+        if hasattr(super(), "event_selection"):
+            super().event_selection(obj, nextHandler)
+        else:
+            nextHandler()
+
+    def event_nameChange(self, obj, nextHandler):
+        if winui_search is not None and winui_search.hasPendingPlaceholder():
+            try:
+                winui_search.handleNameChange(obj)
+            except Exception as e:
+                log.error(f"win11_access: Error in winui_search event_nameChange: {e}")
+
+        if hasattr(super(), "event_nameChange"):
+            super().event_nameChange(obj, nextHandler)
+        else:
+            nextHandler()
 
     def event_focusEntered(self, obj, nextHandler):
         try:
@@ -613,6 +692,12 @@ class AppModule(BuiltInAppModule):
         **kwargs,
     ):
         try:
+            if displayString and winui_search is not None:
+                if winui_search.shouldSuppressNotification(obj, displayString, isRunDialogFn=isModernRunDialog):
+                    log.debug(
+                        f"win11_access: Suppressed WinUI 3 Search UIA notification: {displayString!r}"
+                    )
+                    return
             if (
                 displayString
                 and not self._isKnownNonSuggestionFocus()
@@ -640,8 +725,14 @@ class AppModule(BuiltInAppModule):
 
     def event_liveRegionChange(self, obj, nextHandler, **kwargs):
         try:
+            text = getattr(obj, "name", "") or ""
+            if text and winui_search is not None:
+                if winui_search.shouldSuppressLiveRegionChange(obj, text, isRunDialogFn=isModernRunDialog):
+                    log.debug(
+                        f"win11_access: Suppressed WinUI 3 Search liveRegionChange: {text!r}"
+                    )
+                    return
             if not self._isKnownNonSuggestionFocus():
-                text = getattr(obj, "name", "") or ""
                 if text and shouldSuppressSuggestionAnnouncement(obj, text):
                     log.debug(
                         f"win11_access: Suppressed redundant Run dialog liveRegionChange: {text!r}"
