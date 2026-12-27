@@ -11,7 +11,9 @@
 # 2. Suppresses repetitive "list" focusEntered announcements when navigating items in the
 #    suggestions list with Up/Down, PageUp/PageDown, and Home/End.
 
+from collections import deque
 import time
+import weakref
 import api
 import controlTypes
 import inputCore
@@ -63,6 +65,106 @@ LIST_NAV_KEY_NAMES = {
 
 _lastListNavTime = 0.0
 _gestureHookRefCount = 0
+
+# Short-lived per-(appName, rootHwnd, rootWindowText) cache for isModernRunDialog results
+# so navigating lists in non-RunDialog WinUI windows (Share, Quick Settings, etc.)
+# avoids repeated cross-process UIA tree walks.
+_runDialogHwndCache = {}
+_RUN_DIALOG_CACHE_TTL_NEGATIVE = 3.0
+_RUN_DIALOG_CACHE_TTL_POSITIVE = 5.0
+
+_SKIP_DESCEND_ROLES = tuple(
+    r for r in (
+        getattr(controlTypes.Role, "LIST", None),
+        getattr(controlTypes.Role, "LISTITEM", None),
+        getattr(controlTypes.Role, "TABLE", None),
+        getattr(controlTypes.Role, "TABLEROW", None),
+        getattr(controlTypes.Role, "DATAGRID", None),
+        getattr(controlTypes.Role, "DATAITEM", None),
+        getattr(controlTypes.Role, "TREE", None),
+        getattr(controlTypes.Role, "TREEITEM", None),
+        getattr(controlTypes.Role, "MENU", None),
+        getattr(controlTypes.Role, "POPUPMENU", None),
+        getattr(controlTypes.Role, "MENUITEM", None),
+    )
+    if r is not None
+)
+
+
+def _clearRunDialogCache():
+    """Clears cached Run dialog detection results."""
+    _runDialogHwndCache.clear()
+
+
+def _getAppNameLower(obj):
+    if not obj:
+        return ""
+    try:
+        appModule = getattr(obj, "appModule", None)
+        return (getattr(appModule, "appName", None) or "").lower()
+    except Exception:
+        return ""
+
+
+def _getRootHwnd(obj):
+    try:
+        hwnd = getattr(obj, "windowHandle", None)
+        if not hwnd:
+            return None
+        rootHwnd = winUser.getAncestor(hwnd, winUser.GA_ROOT)
+        return rootHwnd or hwnd
+    except Exception:
+        return None
+
+
+def _getWindowTextSafe(hwnd):
+    if not hwnd:
+        return ""
+    try:
+        return winUser.getWindowText(hwnd) or ""
+    except Exception:
+        return ""
+
+
+_MISSING = object()
+
+
+def _iterChildrenLimited(curr, limit=12):
+    """
+    Yields up to `limit` direct children using firstChild/next traversal when available,
+    avoiding full UIA .children list materialization on large WinUI containers.
+    Falls back to .children[:limit] for objects without a firstChild attribute (e.g. mocks).
+    """
+    try:
+        firstChild = getattr(curr, "firstChild", _MISSING)
+    except Exception:
+        return
+
+    if firstChild is not _MISSING:
+        child = firstChild
+        count = 0
+        seen = set()
+        while child is not None and count < limit:
+            cid = id(child)
+            if cid in seen:
+                break
+            seen.add(cid)
+            yield child
+            count += 1
+            if count >= limit:
+                break
+            try:
+                child = child.next
+            except Exception:
+                break
+        return
+
+    try:
+        children = getattr(curr, "children", None) or ()
+    except Exception:
+        return
+    for child in children[:limit]:
+        yield child
 
 
 def _onDecideExecuteGesture(gesture):
@@ -141,7 +243,7 @@ def _textHasRunDialogIdentifier(text):
     return any(ident in textLower for ident in RUN_DIALOG_IDENTIFIERS)
 
 
-def _hasRunDialogIdentifier(obj):
+def _hasRunDialogIdentifier(obj, checkedHwnds=None, uiaCls=None, checkHwnd=True):
     """Checks whether an object's name, AutomationId, or window title identifies the modern Run dialog."""
     if not obj:
         return False
@@ -153,7 +255,8 @@ def _hasRunDialogIdentifier(obj):
         pass
 
     try:
-        uiaCls = getattr(NVDAObjects.UIA, "UIA", ())
+        if uiaCls is None:
+            uiaCls = getattr(NVDAObjects.UIA, "UIA", ())
         if isinstance(obj, uiaCls) or hasattr(obj, "UIAAutomationId"):
             autoId = getattr(obj, "UIAAutomationId", "") or ""
             if _textHasRunDialogIdentifier(autoId):
@@ -161,46 +264,59 @@ def _hasRunDialogIdentifier(obj):
     except Exception:
         pass
 
-    try:
-        hwnd = getattr(obj, "windowHandle", None)
-        if hwnd:
-            if _textHasRunDialogIdentifier(winUser.getWindowText(hwnd) or ""):
-                return True
-            rootHwnd = winUser.getAncestor(hwnd, winUser.GA_ROOT)
-            if rootHwnd and rootHwnd != hwnd:
-                if _textHasRunDialogIdentifier(winUser.getWindowText(rootHwnd) or ""):
+    if checkHwnd:
+        try:
+            hwnd = getattr(obj, "windowHandle", None)
+            if hwnd and (checkedHwnds is None or hwnd not in checkedHwnds):
+                if checkedHwnds is not None:
+                    checkedHwnds.add(hwnd)
+                if _textHasRunDialogIdentifier(_getWindowTextSafe(hwnd)):
                     return True
-    except Exception:
-        pass
+                rootHwnd = winUser.getAncestor(hwnd, winUser.GA_ROOT)
+                if rootHwnd and rootHwnd != hwnd and (checkedHwnds is None or rootHwnd not in checkedHwnds):
+                    if checkedHwnds is not None:
+                        checkedHwnds.add(rootHwnd)
+                    if _textHasRunDialogIdentifier(_getWindowTextSafe(rootHwnd)):
+                        return True
+        except Exception:
+            pass
 
     return False
 
 
-def _findRunDialogInShallowTree(root, maxDepth=3, maxNodes=30):
+def _findRunDialogInShallowTree(root, maxDepth=3, maxNodes=24, maxChildren=12, checkedHwnds=None, uiaCls=None):
     """Shallow breadth-first check for a RunDialog identifier in a container's immediate subtree."""
     if not root:
         return False
-    queue = [(root, 0)]
+    if uiaCls is None:
+        uiaCls = getattr(NVDAObjects.UIA, "UIA", ())
+    if checkedHwnds is None:
+        checkedHwnds = set()
+
+    queue = deque([(root, 0)])
     visited = set()
     nodesChecked = 0
 
     while queue and nodesChecked < maxNodes:
-        curr, depth = queue.pop(0)
+        curr, depth = queue.popleft()
         currId = id(curr)
         if currId in visited:
             continue
         visited.add(currId)
         nodesChecked += 1
 
-        if _hasRunDialogIdentifier(curr):
+        if _hasRunDialogIdentifier(curr, checkedHwnds=checkedHwnds, uiaCls=uiaCls, checkHwnd=False):
             return True
 
         if depth < maxDepth:
             try:
-                for child in getattr(curr, "children", []) or []:
-                    queue.append((child, depth + 1))
+                role = getattr(curr, "role", None)
             except Exception:
-                pass
+                role = None
+            if role in _SKIP_DESCEND_ROLES:
+                continue
+            for child in _iterChildrenLimited(curr, limit=maxChildren):
+                queue.append((child, depth + 1))
 
     return False
 
@@ -209,10 +325,38 @@ def isModernRunDialog(obj):
     """
     Determines whether the object is inside the Windows 11 modern WinUI Run dialog.
     Returns False for classic Run dialog (explorer.exe) and other shellhost UIs
-    such as Quick Settings or Notification Center.
+    such as Quick Settings, Notification Center, or the Windows Share dialog.
     """
-    if not obj or not isShellHostApp(obj):
+    if not obj:
         return False
+
+    appName = _getAppNameLower(obj)
+    if appName not in SHELLHOST_APP_NAMES:
+        return False
+
+    rootHwnd = _getRootHwnd(obj)
+    rootWindowText = _getWindowTextSafe(rootHwnd) if rootHwnd else ""
+    cacheKey = (appName, rootHwnd, rootWindowText) if rootHwnd else None
+    now = time.time()
+
+    if cacheKey is not None:
+        cached = _runDialogHwndCache.get(cacheKey)
+        if cached is not None:
+            cachedResult, cachedTime = cached
+            ttl = _RUN_DIALOG_CACHE_TTL_POSITIVE if cachedResult else _RUN_DIALOG_CACHE_TTL_NEGATIVE
+            if (now - cachedTime) < ttl:
+                return cachedResult
+
+    # Fast title match avoids any UIA tree traversal for English Run Dialog titles
+    if rootWindowText and _textHasRunDialogIdentifier(rootWindowText):
+        if cacheKey is not None:
+            _runDialogHwndCache[cacheKey] = (True, now)
+        return True
+
+    uiaCls = getattr(NVDAObjects.UIA, "UIA", ())
+    checkedHwnds = set()
+    if rootHwnd:
+        checkedHwnds.add(rootHwnd)
 
     topAncestor = obj
     curr = obj
@@ -220,25 +364,56 @@ def isModernRunDialog(obj):
     for _ in range(12):
         if not curr or id(curr) in visited:
             break
+        # Never climb out of ShellHost/ShellExperienceHost or into another window (e.g. Desktop)
+        if curr is not obj:
+            if not isShellHostApp(curr):
+                break
+            if rootHwnd:
+                currRootHwnd = _getRootHwnd(curr)
+                if currRootHwnd and currRootHwnd != rootHwnd:
+                    break
         visited.add(id(curr))
-        if _hasRunDialogIdentifier(curr):
+        if _hasRunDialogIdentifier(curr, checkedHwnds=checkedHwnds, uiaCls=uiaCls, checkHwnd=True):
+            if cacheKey is not None:
+                _runDialogHwndCache[cacheKey] = (True, now)
             return True
         topAncestor = curr
-        curr = getattr(curr, "parent", None)
+        try:
+            curr = getattr(curr, "parent", None)
+        except Exception:
+            break
 
+    fgRootHwnd = None
     try:
         fg = api.getForegroundObject()
-        if fg:
-            if _hasRunDialogIdentifier(fg):
-                return True
-            if isShellHostApp(fg) and _findRunDialogInShallowTree(fg, maxDepth=3, maxNodes=30):
-                return True
+        if fg and isShellHostApp(fg):
+            fgRootHwnd = _getRootHwnd(fg)
+            if fgRootHwnd == rootHwnd or not rootHwnd:
+                if _hasRunDialogIdentifier(fg, checkedHwnds=checkedHwnds, uiaCls=uiaCls, checkHwnd=True):
+                    if cacheKey is not None:
+                        _runDialogHwndCache[cacheKey] = (True, now)
+                    return True
+                if _findRunDialogInShallowTree(
+                    fg, maxDepth=3, maxNodes=24, maxChildren=12, checkedHwnds=checkedHwnds, uiaCls=uiaCls
+                ):
+                    if cacheKey is not None:
+                        _runDialogHwndCache[cacheKey] = (True, now)
+                    return True
     except Exception:
         pass
 
-    if topAncestor is not None and _findRunDialogInShallowTree(topAncestor, maxDepth=3, maxNodes=30):
-        return True
+    # Only walk topAncestor if it was not already covered by the foreground walk
+    alreadyWalkedFg = fgRootHwnd is not None and (fgRootHwnd == rootHwnd or topAncestor is fg)
+    if topAncestor is not None and not alreadyWalkedFg:
+        if _findRunDialogInShallowTree(
+            topAncestor, maxDepth=3, maxNodes=24, maxChildren=12, checkedHwnds=checkedHwnds, uiaCls=uiaCls
+        ):
+            if cacheKey is not None:
+                _runDialogHwndCache[cacheKey] = (True, now)
+            return True
 
+    if cacheKey is not None:
+        _runDialogHwndCache[cacheKey] = (False, now)
     return False
 
 
@@ -321,8 +496,10 @@ def isRedundantSuggestionAnnouncement(text, focusObj):
 def shouldSuppressSuggestionAnnouncement(obj, text):
     """
     Returns True only when:
-    1. Current focus is on a suggestion list item in the Windows 11 modern Run dialog, AND
-    2. The incoming announcement text is the redundant short command/program name.
+    1. The incoming announcement text is non-empty,
+    2. Current focus is a LISTITEM in ShellHost/ShellExperienceHost whose name matches
+       the redundant short command/program name, AND
+    3. It is inside the Windows 11 modern Run dialog's suggestions list.
     """
     if not text or not isinstance(text, str) or not text.strip():
         return False
@@ -332,10 +509,20 @@ def shouldSuppressSuggestionAnnouncement(obj, text):
     except Exception:
         return False
 
-    if not isRunDialogSuggestionItem(focus):
+    if not focus or not isShellHostApp(focus):
         return False
 
-    return isRedundantSuggestionAnnouncement(text, focus)
+    try:
+        if getattr(focus, "role", None) != controlTypes.Role.LISTITEM:
+            return False
+    except Exception:
+        return False
+
+    # Cheap string match first to avoid any Run dialog tree check on unrelated announcements
+    if not isRedundantSuggestionAnnouncement(text, focus):
+        return False
+
+    return isRunDialogSuggestionItem(focus)
 
 
 class AppModule(BuiltInAppModule):
@@ -349,36 +536,61 @@ class AppModule(BuiltInAppModule):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._lastFocusIsSuggestion = None
+        self._lastFocusRef = None
         _registerGestureHook()
 
     def terminate(self):
+        self._lastFocusRef = None
+        _clearRunDialogCache()
         _unregisterGestureHook()
         if hasattr(super(), "terminate"):
             super().terminate()
 
+    def _setLastFocusRef(self, obj):
+        try:
+            self._lastFocusRef = weakref.ref(obj) if obj is not None else None
+        except TypeError:
+            self._lastFocusRef = None
+
+    def _isKnownNonSuggestionFocus(self):
+        if self._lastFocusIsSuggestion is not False or self._lastFocusRef is None:
+            return False
+        lastFocus = self._lastFocusRef()
+        if lastFocus is None:
+            return False
+        try:
+            return api.getFocusObject() is lastFocus
+        except Exception:
+            return False
+
     def event_foreground(self, obj, nextHandler):
         self._lastFocusIsSuggestion = False
+        self._lastFocusRef = None
+        _clearRunDialogCache()
         if hasattr(super(), "event_foreground"):
             super().event_foreground(obj, nextHandler)
         else:
             nextHandler()
 
     def event_gainFocus(self, obj, nextHandler):
-        try:
-            self._lastFocusIsSuggestion = isRunDialogSuggestionItem(obj)
-        except Exception:
-            self._lastFocusIsSuggestion = False
         if hasattr(super(), "event_gainFocus"):
             super().event_gainFocus(obj, nextHandler)
         else:
             nextHandler()
+        try:
+            self._lastFocusIsSuggestion = isRunDialogSuggestionItem(obj)
+            self._setLastFocusRef(obj)
+        except Exception:
+            self._lastFocusIsSuggestion = False
+            self._lastFocusRef = None
 
     def event_focusEntered(self, obj, nextHandler):
         try:
             if (
                 self._lastFocusIsSuggestion is not False
-                and isRunDialogSuggestionsList(obj)
+                and getattr(obj, "role", None) == controlTypes.Role.LIST
                 and isListNavigationKey()
+                and isRunDialogSuggestionsList(obj)
             ):
                 log.debug("win11_access: Suppressed repetitive 'list' announcement in Run dialog suggestions")
                 return
@@ -401,7 +613,11 @@ class AppModule(BuiltInAppModule):
         **kwargs,
     ):
         try:
-            if shouldSuppressSuggestionAnnouncement(obj, displayString):
+            if (
+                displayString
+                and not self._isKnownNonSuggestionFocus()
+                and shouldSuppressSuggestionAnnouncement(obj, displayString)
+            ):
                 log.debug(
                     f"win11_access: Suppressed redundant Run dialog UIA notification: {displayString!r}"
                 )
@@ -424,12 +640,13 @@ class AppModule(BuiltInAppModule):
 
     def event_liveRegionChange(self, obj, nextHandler, **kwargs):
         try:
-            text = getattr(obj, "name", "") or ""
-            if shouldSuppressSuggestionAnnouncement(obj, text):
-                log.debug(
-                    f"win11_access: Suppressed redundant Run dialog liveRegionChange: {text!r}"
-                )
-                return
+            if not self._isKnownNonSuggestionFocus():
+                text = getattr(obj, "name", "") or ""
+                if text and shouldSuppressSuggestionAnnouncement(obj, text):
+                    log.debug(
+                        f"win11_access: Suppressed redundant Run dialog liveRegionChange: {text!r}"
+                    )
+                    return
         except Exception as e:
             log.error(f"win11_access: Error in shellexperiencehost event_liveRegionChange: {e}")
 

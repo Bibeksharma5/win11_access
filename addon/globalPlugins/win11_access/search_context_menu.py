@@ -41,8 +41,14 @@ def _onDecideExecuteGesture(gesture):
     try:
         vk = getattr(gesture, "vkCode", None)
         mainKeyName = getattr(gesture, "mainKeyName", "") or ""
-        if vk in (winUser.VK_UP, winUser.VK_DOWN) or mainKeyName.lower() in ("uparrow", "downarrow", "up", "down"):
+        modifiers = getattr(gesture, "modifierNames", None) or ()
+        if not modifiers and (
+            vk in (winUser.VK_UP, winUser.VK_DOWN)
+            or mainKeyName.lower() in ("uparrow", "downarrow", "up", "down")
+        ):
             _lastArrowNavTime = time.time()
+        else:
+            _lastArrowNavTime = 0.0
     except Exception:
         pass
     return True
@@ -84,6 +90,57 @@ def isSearchApp(obj):
     return False
 
 
+_MISSING = object()
+
+
+def _iterChildrenLimited(curr, limit=6):
+    """
+    Yields up to `limit` direct children using firstChild/next traversal when available,
+    avoiding full UIA/IA2 .children materialization on large Search results lists.
+    Falls back to .children[:limit] for objects without a firstChild attribute (e.g. mocks).
+    """
+    try:
+        firstChild = getattr(curr, "firstChild", _MISSING)
+    except Exception:
+        return
+
+    if firstChild is not _MISSING:
+        child = firstChild
+        count = 0
+        seen = set()
+        while child is not None and count < limit:
+            cid = id(child)
+            if cid in seen:
+                break
+            seen.add(cid)
+            yield child
+            count += 1
+            if count >= limit:
+                break
+            try:
+                child = child.next
+            except Exception:
+                break
+        return
+
+    try:
+        children = getattr(curr, "children", None) or ()
+    except Exception:
+        return
+    for child in children[:limit]:
+        yield child
+
+
+_AMBIGUOUS_ROLE_FALLBACKS = tuple(
+    r for r in (
+        None,
+        getattr(controlTypes.Role, "UNKNOWN", None),
+        getattr(controlTypes.Role, "PANE", None),
+        getattr(controlTypes.Role, "GROUPING", None),
+    )
+)
+
+
 def isSearchContextMenuList(obj):
     """
     Checks if the object is the context menu list container for search results
@@ -103,6 +160,8 @@ def isSearchContextMenuList(obj):
             controlTypes.Role.POPUPMENU,
             controlTypes.Role.MENU,
         ):
+            if role not in _AMBIGUOUS_ROLE_FALLBACKS:
+                return False
             roleText = (getattr(obj, "roleText", "") or "").lower()
             if roleText not in ("list", "menu", "context menu"):
                 return False
@@ -122,10 +181,9 @@ def isSearchContextMenuList(obj):
             except Exception:
                 pass
 
-        # Inspect children to see if they are context menu items (e.g. Open, Run as administrator)
+        # Inspect at most the first 6 children without materializing the entire list
         try:
-            children = getattr(obj, "children", []) or []
-            for child in children[:6]:
+            for child in _iterChildrenLimited(obj, limit=6):
                 cname = (getattr(child, "name", "") or "").lower()
                 if any(action in cname for action in KNOWN_MENU_ITEM_KEYWORDS):
                     return True
@@ -145,7 +203,7 @@ def handleFocusEntered(obj, nextHandler):
     navigated using Up or Down arrow, suppresses the repetitive 'context menu list' announcement.
     """
     try:
-        if isSearchContextMenuList(obj) and isArrowNavigation():
+        if isSearchApp(obj) and isArrowNavigation() and isSearchContextMenuList(obj):
             log.debug("win11_access: Suppressed 'context menu list' announcement on arrow navigation")
             return
     except Exception as e:

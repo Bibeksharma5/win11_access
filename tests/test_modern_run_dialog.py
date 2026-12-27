@@ -27,6 +27,7 @@ class TestModernRunDialog(unittest.TestCase):
         nvda_mocks.inputCore.decide_executeGesture.callbacks.clear()
         shellexperiencehost._lastListNavTime = 0.0
         shellexperiencehost._gestureHookRefCount = 0
+        shellexperiencehost._clearRunDialogCache()
 
     def _make_run_dialog_tree(self, item_name="notepad, C:\\Program Files\\WindowsApps\\Notepad.exe"):
         app_mod = SimpleNamespace(appName="shellhost")
@@ -446,6 +447,239 @@ class TestModernRunDialog(unittest.TestCase):
         app_mod_obj.event_focusEntered(qs_list, nextHandler)
         self.assertEqual(len(called), 1)
         app_mod_obj.terminate()
+
+    def test_isModernRunDialog_does_not_climb_to_desktop_or_other_app(self):
+        # Share dialog inside shellexperiencehost whose parent is the Desktop (explorer.exe).
+        # An unrelated window on the Desktop with "Run Dialog" in its title must NOT cause a false positive.
+        desktop_app = SimpleNamespace(appName="explorer")
+        unrelated_win = SimpleNamespace(
+            appModule=desktop_app,
+            name="test_modern_run_dialog.py - Visual Studio Code",
+            role=nvda_mocks.controlTypes.Role.WINDOW,
+            UIAAutomationId="",
+            windowHandle=9999,
+            parent=None,
+            children=[],
+        )
+        desktop = SimpleNamespace(
+            appModule=desktop_app,
+            name="Desktop",
+            role=nvda_mocks.controlTypes.Role.PANE,
+            UIAAutomationId="",
+            windowHandle=65552,
+            parent=None,
+            children=[unrelated_win],
+        )
+        nvda_mocks.winUser._window_texts[65552] = "Program Manager"
+        nvda_mocks.winUser._window_texts[9999] = "test_modern_run_dialog.py - Visual Studio Code"
+
+        share_app = SimpleNamespace(appName="shellexperiencehost")
+        share_fg = SimpleNamespace(
+            appModule=share_app,
+            name="Share",
+            role=nvda_mocks.controlTypes.Role.WINDOW,
+            UIAAutomationId="",
+            windowHandle=1705532,
+            parent=desktop,
+            children=[],
+        )
+        nvda_mocks.winUser._window_texts[1705532] = "Share"
+        share_grid = SimpleNamespace(
+            appModule=share_app,
+            name="",
+            role=nvda_mocks.controlTypes.Role.LIST,
+            UIAAutomationId="",
+            windowHandle=1705532,
+            parent=share_fg,
+            children=[],
+        )
+        share_item = SimpleNamespace(
+            appModule=share_app,
+            name="Nearby Sharing",
+            role=nvda_mocks.controlTypes.Role.LISTITEM,
+            UIAAutomationId="",
+            windowHandle=1705532,
+            parent=share_grid,
+            children=[],
+        )
+        share_grid.children = [share_item]
+        share_fg.children = [share_grid]
+        desktop.children.append(share_fg)
+        nvda_mocks.api._foreground = share_fg
+
+        self.assertFalse(shellexperiencehost.isModernRunDialog(share_item))
+        self.assertFalse(shellexperiencehost.isRunDialogSuggestionItem(share_item))
+
+    def test_isModernRunDialog_caches_and_skips_list_children(self):
+        access_log = {"children_calls": 0, "first_child_calls": 0, "list_descend": 0}
+
+        class TrackingObj:
+            def __init__(self, name, role, hwnd, app_mod, parent=None, first_child=None, next_obj=None):
+                self.name = name
+                self.role = role
+                self.windowHandle = hwnd
+                self.appModule = app_mod
+                self.UIAAutomationId = ""
+                self.parent = parent
+                self._first_child = first_child
+                self.next = next_obj
+
+            @property
+            def firstChild(self):
+                access_log["first_child_calls"] += 1
+                if self.role == nvda_mocks.controlTypes.Role.LIST:
+                    access_log["list_descend"] += 1
+                return self._first_child
+
+            @property
+            def children(self):
+                access_log["children_calls"] += 1
+                raise AssertionError(".children should not be materialized when firstChild exists")
+
+        share_app = SimpleNamespace(appName="shellexperiencehost")
+        nvda_mocks.winUser._window_texts[1705533] = "Share"
+        share_fg = TrackingObj("Share", nvda_mocks.controlTypes.Role.WINDOW, 1705533, share_app)
+        share_grid = TrackingObj("", nvda_mocks.controlTypes.Role.LIST, 1705533, share_app, parent=share_fg)
+        item2 = TrackingObj("Mail", nvda_mocks.controlTypes.Role.LISTITEM, 1705533, share_app, parent=share_grid)
+        item1 = TrackingObj("Nearby Sharing", nvda_mocks.controlTypes.Role.LISTITEM, 1705533, share_app, parent=share_grid, next_obj=item2)
+        share_grid._first_child = item1
+        share_fg._first_child = share_grid
+        nvda_mocks.api._foreground = share_fg
+
+        # First call inspects shallow tree once, never calls .children, never descends into LIST
+        self.assertFalse(shellexperiencehost.isModernRunDialog(item1))
+        self.assertEqual(access_log["children_calls"], 0)
+        self.assertEqual(access_log["list_descend"], 0)
+        calls_after_first = access_log["first_child_calls"]
+        self.assertGreater(calls_after_first, 0)
+
+        # Second call on another item in the same Share window hits cache (0 extra tree calls)
+        self.assertFalse(shellexperiencehost.isModernRunDialog(item2))
+        self.assertEqual(access_log["first_child_calls"], calls_after_first)
+
+        # event_foreground invalidates cache
+        app_mod_obj = shellexperiencehost.AppModule(14228, "shellexperiencehost")
+        app_mod_obj.event_foreground(share_fg, lambda: None)
+        self.assertFalse(shellexperiencehost.isModernRunDialog(item2))
+        self.assertGreater(access_log["first_child_calls"], calls_after_first)
+        app_mod_obj.terminate()
+
+    def test_event_gainFocus_calls_nextHandler_before_detection(self):
+        order = []
+        app_mod_obj = shellexperiencehost.AppModule(14228, "shellexperiencehost")
+        share_app = SimpleNamespace(appName="shellexperiencehost")
+        nvda_mocks.winUser._window_texts[1705534] = "Share"
+        share_fg = SimpleNamespace(
+            appModule=share_app,
+            name="Share",
+            role=nvda_mocks.controlTypes.Role.WINDOW,
+            UIAAutomationId="",
+            windowHandle=1705534,
+            parent=None,
+            children=[],
+        )
+        share_grid = SimpleNamespace(
+            appModule=share_app,
+            name="",
+            role=nvda_mocks.controlTypes.Role.LIST,
+            UIAAutomationId="",
+            windowHandle=1705534,
+            parent=share_fg,
+            children=[],
+        )
+        share_item = SimpleNamespace(
+            appModule=share_app,
+            name="Nearby Sharing",
+            role=nvda_mocks.controlTypes.Role.LISTITEM,
+            UIAAutomationId="",
+            windowHandle=1705534,
+            parent=share_grid,
+            children=[],
+        )
+        share_grid.children = [share_item]
+        share_fg.children = [share_grid]
+        nvda_mocks.api._foreground = share_fg
+
+        orig_check = shellexperiencehost.isRunDialogSuggestionItem
+        def tracked_check(obj):
+            order.append("check")
+            return orig_check(obj)
+
+        shellexperiencehost.isRunDialogSuggestionItem = tracked_check
+        try:
+            app_mod_obj.event_gainFocus(share_item, lambda: order.append("nextHandler"))
+        finally:
+            shellexperiencehost.isRunDialogSuggestionItem = orig_check
+            app_mod_obj.terminate()
+
+        self.assertEqual(order, ["nextHandler", "check"])
+
+    def test_event_focusEntered_skips_detection_when_not_list_nav(self):
+        app_mod_obj = shellexperiencehost.AppModule(14228, "shellexperiencehost")
+        calls = []
+        orig_check = shellexperiencehost.isRunDialogSuggestionsList
+        shellexperiencehost.isRunDialogSuggestionsList = lambda obj: calls.append(obj) or False
+
+        called_next = []
+        list_obj = SimpleNamespace(
+            appModule=SimpleNamespace(appName="shellexperiencehost"),
+            role=nvda_mocks.controlTypes.Role.LIST,
+            windowHandle=1705535,
+        )
+        try:
+            # Left/Right or Tab is not a list navigation key -> no detection call
+            nvda_mocks.inputCore.decide_executeGesture.decide(
+                SimpleNamespace(vkCode=39, mainKeyName="rightArrow", modifierNames=())
+            )
+            app_mod_obj.event_focusEntered(list_obj, lambda: called_next.append(True))
+        finally:
+            shellexperiencehost.isRunDialogSuggestionsList = orig_check
+            app_mod_obj.terminate()
+
+        self.assertEqual(len(calls), 0)
+        self.assertEqual(len(called_next), 1)
+
+    def test_shouldSuppress_skips_tree_check_for_unrelated_notification_and_cached_non_suggestion(self):
+        calls = []
+        orig_check = shellexperiencehost.isModernRunDialog
+        shellexperiencehost.isModernRunDialog = lambda obj: calls.append(obj) or False
+
+        class WeakRefableObj:
+            def __init__(self):
+                self.appModule = SimpleNamespace(appName="shellexperiencehost")
+                self.name = "Nearby Sharing"
+                self.role = nvda_mocks.controlTypes.Role.LISTITEM
+                self.UIAAutomationId = ""
+                self.windowHandle = 1705536
+                self.parent = SimpleNamespace(
+                    appModule=self.appModule,
+                    role=nvda_mocks.controlTypes.Role.LIST,
+                    windowHandle=1705536,
+                    parent=None,
+                    children=[],
+                )
+                self.children = []
+
+        item = WeakRefableObj()
+        nvda_mocks.api._focus = item
+        app_mod_obj = shellexperiencehost.AppModule(14228, "shellexperiencehost")
+        try:
+            # Unrelated notification text must NOT call isModernRunDialog
+            self.assertFalse(shellexperiencehost.shouldSuppressSuggestionAnnouncement(item, "Loading apps"))
+            self.assertEqual(len(calls), 0)
+
+            # After gainFocus marks item as non-suggestion, even matching text skips tree check
+            app_mod_obj.event_gainFocus(item, lambda: None)
+            self.assertEqual(len(calls), 1)
+
+            next_calls = []
+            app_mod_obj.event_UIA_notification(item, lambda: next_calls.append(True), displayString="Nearby Sharing")
+            app_mod_obj.event_liveRegionChange(item, lambda: next_calls.append(True))
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(len(next_calls), 2)
+        finally:
+            shellexperiencehost.isModernRunDialog = orig_check
+            app_mod_obj.terminate()
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 class TestSearchContextMenu(unittest.TestCase):
     def setUp(self):
         nvda_mocks.keyboardHandler.lastPassThroughKeyDown = None
+        nvda_mocks.inputCore.decide_executeGesture.callbacks.clear()
         search_context_menu._lastArrowNavTime = 0.0
 
     def test_isSearchApp(self):
@@ -140,6 +141,90 @@ class TestSearchContextMenu(unittest.TestCase):
         called.clear()
         search_context_menu.handleFocusEntered(obj_other, mockNextHandler)
         self.assertEqual(len(called), 1, "nextHandler must be called for non-search context menus")
+
+    def test_isSearchContextMenuList_uses_bounded_firstChild_traversal(self):
+        visited = []
+
+        class SearchResultItem:
+            def __init__(self, name, next_obj=None):
+                self.name = name
+                self.next = next_obj
+
+        # 10 items; the 8th item contains "open", which must NOT be reached because cap is 6
+        head = None
+        for idx in reversed(range(10)):
+            label = "Open something" if idx == 7 else f"Result {idx}"
+            head = SearchResultItem(label, head)
+
+        class SearchList:
+            appModule = SimpleNamespace(appName="searchhost")
+            role = nvda_mocks.controlTypes.Role.LIST
+            name = "Search results"
+
+            @property
+            def firstChild(self):
+                node = head
+                return _CountingItem(node, visited)
+
+            @property
+            def children(self):
+                raise AssertionError(".children should not be materialized when firstChild exists")
+
+        class _CountingItem:
+            def __init__(self, raw, log_list):
+                self._raw = raw
+                self._log = log_list
+                self._log.append(raw.name)
+
+            @property
+            def name(self):
+                return self._raw.name
+
+            @property
+            def next(self):
+                if self._raw.next is None:
+                    return None
+                return _CountingItem(self._raw.next, self._log)
+
+        self.assertFalse(search_context_menu.isSearchContextMenuList(SearchList()))
+        self.assertEqual(len(visited), 6)
+
+    def test_handleFocusEntered_skips_children_and_roleText_when_not_arrow_nav(self):
+        class GuardedList:
+            appModule = SimpleNamespace(appName="searchhost")
+            role = nvda_mocks.controlTypes.Role.LIST
+            name = ""
+
+            @property
+            def children(self):
+                raise AssertionError("Should not inspect children when not arrow navigating")
+
+        class GuardedItem:
+            appModule = SimpleNamespace(appName="searchhost")
+            role = nvda_mocks.controlTypes.Role.LISTITEM
+
+            @property
+            def roleText(self):
+                raise AssertionError("Should not query roleText for LISTITEM")
+
+        called = []
+        # Non-arrow gesture clears _lastArrowNavTime
+        search_context_menu.register()
+        try:
+            nvda_mocks.inputCore.decide_executeGesture.decide(
+                SimpleNamespace(vkCode=nvda_mocks.winUser.VK_DOWN, mainKeyName="downArrow", modifierNames=())
+            )
+            self.assertTrue(search_context_menu.isArrowNavigation())
+            nvda_mocks.inputCore.decide_executeGesture.decide(
+                SimpleNamespace(vkCode=9, mainKeyName="tab", modifierNames=())
+            )
+            self.assertFalse(search_context_menu.isArrowNavigation())
+
+            search_context_menu.handleFocusEntered(GuardedList(), lambda: called.append(True))
+            self.assertEqual(len(called), 1)
+            self.assertFalse(search_context_menu.isSearchContextMenuList(GuardedItem()))
+        finally:
+            search_context_menu.unregister()
 
 
 if __name__ == "__main__":
