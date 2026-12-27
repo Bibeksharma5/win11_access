@@ -116,6 +116,7 @@ def verify_package(expected_changelog=None):
         assert "appModules/calculator.py" in names, "Calculator app module missing!"
         assert "appModules/shellexperiencehost.py" in names, "ShellExperienceHost app module missing!"
         assert "appModules/shellhost.py" in names, "ShellHost app module missing!"
+        assert "appModules/time.py" in names, "Windows Clock app module missing!"
         assert any(n.startswith("doc/") for n in names), "Documentation missing!"
     print("  [OK] Package verification passed! All required components (including changelog) are present.")
 
