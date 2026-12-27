@@ -13,6 +13,10 @@ This add-on provides lightweight but important accessibility enhancements for Wi
 ## Features
 
 * **Windows Search (Start Menu):** Suppresses repetitive `"context menu list"` announcements when navigating search result context menu items with Up/Down arrow keys.
+* **Windows 11 New WinUI 3 Search:**
+  * **Search Result Announcements:** Replaces the raw ViewModel placeholder announcement (e.g. *"RunUX.Palettes.ViewModels.PaletteItemViewModel 1 of 9"*) when typing in the search box with the actual result item name and position information (e.g. *"NVDA, App 1 of 10"*).
+  * **Document Results:** Suppresses the repetitive *"Expanded"* announcement that interrupts speech when navigating to document search results (such as PDF or DOCX files).
+  * *Note:* These enhancements apply exclusively to the new WinUI 3-based Windows 11 Search, leaving the classic Windows Search unaffected.
 * **Windows Settings:**
   * **Installed Apps:** Announces the total number of applications found when focusing the "Filter by drive" combo box, and automatically announces each application's storage size while navigating through the installed applications list.
   * **Windows Update:** Automatically speaks the name of the available cumulative or feature update when focus is on the **Download and install** link.

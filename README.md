@@ -17,6 +17,10 @@ An NVDA add-on providing lightweight but important accessibility enhancements fo
 ## Features
 
 * **Windows Search (Start Menu):** Suppresses the repetitive `"context menu list"` announcement when navigating search result context menu options with the Up and Down arrow keys.
+* **Windows 11 New WinUI 3 Search:**
+  * **Search Result Announcements:** Replaces the raw ViewModel placeholder announcement (e.g. *"RunUX.Palettes.ViewModels.PaletteItemViewModel 1 of 9"*) when typing in the search box with the actual result item name and position information (e.g. *"NVDA, App 1 of 10"*).
+  * **Document Results:** Suppresses the repetitive *"Expanded"* announcement that interrupts speech when navigating to document search results (such as PDF or DOCX files).
+  * *Note:* These enhancements apply exclusively to the new WinUI 3-based Windows 11 Search, leaving the classic Windows Search unaffected.
 * **Windows Settings:**
   * **Installed Apps — App Count Announcement:** Automatically speaks the total number of apps found when focusing the "Filter by drive" combo box.
   * **Installed Apps — Application Size:** Speaks each application's storage size (e.g. *"Google Chrome, 350 MB"*) while navigating through the installed applications list without requiring object navigation.
