@@ -26,6 +26,7 @@ An NVDA add-on providing lightweight but important accessibility enhancements fo
   * **Installed Apps — Application Size:** Speaks each application's storage size (e.g. *"Google Chrome, 350 MB"*) while navigating through the installed applications list without requiring object navigation.
   * **Windows Update:** Automatically speaks the name of the available cumulative or feature update when focus is on the **Download and install** link.
 * **Windows Calculator:** Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening the application.
+* **Windows Clock:** In the **Alarms** section, automatically speaks the warning text above the **Change power settings** link (explaining that alarms only ring when the computer is awake) when the link receives focus.
 * **Windows 11 Modern Run Dialog:** Reads the run command path clearly while navigating the suggestions list in the new Windows 11 modern Run dialog. This enhancement applies exclusively to the new Windows 11 Run dialog, leaving the classic Run dialog unaffected.
 
 ---

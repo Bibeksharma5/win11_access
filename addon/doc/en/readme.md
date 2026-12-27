@@ -21,6 +21,7 @@ This add-on provides lightweight but important accessibility enhancements for Wi
   * **Installed Apps:** Announces the total number of applications found when focusing the "Filter by drive" combo box, and automatically announces each application's storage size while navigating through the installed applications list.
   * **Windows Update:** Automatically speaks the name of the available cumulative or feature update when focus is on the **Download and install** link.
 * **Windows Calculator:** Automatically announces the active calculation mode (e.g. Standard, Scientific, Programmer) upon opening Calculator.
+* **Windows Clock:** In the **Alarms** section, automatically speaks the warning text above the **Change power settings** link (explaining that alarms only ring when the computer is awake) when the link receives focus.
 * **Windows 11 Modern Run Dialog:** Reads the run command path clearly while navigating the suggestions list in the new Windows 11 modern Run dialog. This enhancement applies exclusively to the new Windows 11 Run dialog, leaving the classic Run dialog unaffected.
 
 ---
